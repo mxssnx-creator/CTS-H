@@ -50,6 +50,8 @@ type LedgerRow = {
   configHash: string;
   commit: string;
   recordedAt: number;
+  // How long after the period closed it was scored. A large lag means the period was backfilled from closed candles.
+  lagMs: number;
 };
 
 async function scorePeriod(end: number): Promise<LedgerRow> {
@@ -73,6 +75,7 @@ async function scorePeriod(end: number): Promise<LedgerRow> {
     configHash,
     commit,
     recordedAt: Date.now(),
+    lagMs: Date.now() - end,
   };
 }
 
@@ -98,7 +101,10 @@ async function main(): Promise<void> {
   }
   // Periods that close after the freeze are the only ones recorded. The first is the first boundary after the freeze.
   // Ceiling: the first recorded period starts at or after the freeze, so no period straddles it.
-  let last = lastRecorded() ?? Math.ceil(Date.now() / PERIOD_MS) * PERIOD_MS;
+  // Resume from the ledger, or from the first boundary after the freeze. Periods that closed while the run was down are
+  // scored from their closed candles, which is causal because a closed candle never changes.
+  const frozenAt = Date.parse((JSON.parse(readFileSync(freezePath, "utf8")) as { frozenAt: string }).frozenAt);
+  let last = lastRecorded() ?? Math.ceil(frozenAt / PERIOD_MS) * PERIOD_MS;
   console.log(`forward run from ${new Date(last).toISOString()}, config ${configHash.slice(0, 12)}, commit ${commit.slice(0, 9)}`);
   for (;;) {
     const due = floorTo(Date.now() - SETTLE_MS, PERIOD_MS);
