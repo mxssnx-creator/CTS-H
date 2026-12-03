@@ -246,7 +246,7 @@ test("risk, exact approval and a persistent claim permit one send across concurr
       type: "TAKE_PROFIT_MARKET",
       side: "SELL",
       stopPrice: "111",
-      workingType: "CONTRACT_PRICE",
+      workingType: "MARK_PRICE",
       orderID: "85",
     },
   );
@@ -367,7 +367,7 @@ async function fullPosition(journal: Journal, mocked: ReturnType<typeof venue>) 
       type,
       side: "SELL",
       stopPrice,
-      workingType: "CONTRACT_PRICE",
+      workingType: type === "TAKE_PROFIT_MARKET" ? "MARK_PRICE" : "CONTRACT_PRICE",
       orderID,
       status: "NEW",
     });

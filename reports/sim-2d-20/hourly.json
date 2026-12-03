@@ -1,0 +1,17 @@
+{
+ "summary": {
+  "net": 0,
+  "openPnl": 0,
+  "equity": 0,
+  "samples": 0,
+  "wins": 0,
+  "green": 0,
+  "grossProfit": 0,
+  "grossLoss": 0,
+  "pf": 1,
+  "drawdown": 0
+ },
+ "captureMs": 24390.903131000003,
+ "replayMs": 10.150931999996828,
+ "rows": []
+}
