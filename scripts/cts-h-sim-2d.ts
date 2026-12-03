@@ -23,7 +23,11 @@ const symbols = REPLAY_SYMBOLS.slice(0, SYMBOLS);
 const history = REPLAY_WARMUP_BARS + PREHOURS + HOURS + 12;
 
 const t0 = performance.now();
-const capture = await captureReplay(CONNECTION, symbols, undefined, history, "1h");
+// SIM_BACK_HOURS moves the window back in time, in whole hours, so a series of windows can be run with one config.
+const BACK = Number(process.env.SIM_BACK_HOURS ?? 0);
+const HOUR = 3_600_000;
+const endOverride = BACK > 0 ? Math.floor((Date.now() - 3_000) / HOUR) * HOUR - BACK * HOUR : undefined;
+const capture = await captureReplay(CONNECTION, symbols, endOverride, history, "1h");
 const captureMs = performance.now() - t0;
 
 const t1 = performance.now();
