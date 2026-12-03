@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
-import { HOUR_MS } from "../src/lib/desk/intervals.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
 import { captureReplay, runReplay } from "./cts-h-replay.ts";
 
