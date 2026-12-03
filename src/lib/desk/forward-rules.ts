@@ -22,9 +22,10 @@ export const FORWARD_RULES = {
 } as const;
 
 export type CapState = { openPositions: number; dayLossUsdt: number };
+export type CapRules = { maxNotionalUsdt: number; maxOpenPositions: number; dailyLossStopUsdt: number };
 export type CapCheck = { ok: true } | { ok: false; reason: string };
 
-export function checkCaps(state: CapState, orderNotionalUsdt: number, rules = FORWARD_RULES.caps): CapCheck {
+export function checkCaps(state: CapState, orderNotionalUsdt: number, rules: CapRules = FORWARD_RULES.caps): CapCheck {
   if (!Number.isFinite(orderNotionalUsdt) || orderNotionalUsdt <= 0) return { ok: false, reason: "order notional is not a positive number" };
   if (orderNotionalUsdt > rules.maxNotionalUsdt + 1e-12) return { ok: false, reason: "order notional above the per-position cap" };
   if (state.openPositions >= rules.maxOpenPositions) return { ok: false, reason: "at the open-position cap" };

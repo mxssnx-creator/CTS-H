@@ -76,3 +76,13 @@ test("a failing signOff stops the ticket before approve or send", async () => {
   await assert.rejects(autoExecute(exec, "T4", { notionalUsdt: 2, caps: free, closeNets: [] }), /risk refused/);
   assert.deepEqual(calls, []);
 });
+
+test("a caller can pass its own caps, such as the demo's, without changing the frozen rules", async () => {
+  const { exec, calls } = recorder();
+  const demo = { maxNotionalUsdt: 10, maxOpenPositions: 1, dailyLossStopUsdt: 5 };
+  const out = await autoExecute(exec, "T5", { notionalUsdt: 6, caps: free, closeNets: [], rules: demo });
+  assert.equal(out.status, "sent");
+  assert.equal(calls.length, 3);
+  const blocked = await autoExecute(exec, "T6", { notionalUsdt: 6, caps: free, closeNets: [] });
+  assert.equal(blocked.status, "blocked");
+});

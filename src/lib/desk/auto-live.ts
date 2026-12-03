@@ -1,4 +1,4 @@
-import { checkCaps, FORWARD_RULES, pauseCheck, type CapState } from "./forward-rules.ts";
+import { checkCaps, FORWARD_RULES, pauseCheck, type CapRules, type CapState } from "./forward-rules.ts";
 
 // Automatic entry gate. It replaces the per-ticket operator approval with the frozen forward rules: the caps and the
 // pause. Every ticket still goes through the existing signOff (risk) and send (order) steps. Nothing here sends an order
@@ -9,6 +9,8 @@ export type AutoContext = {
   caps: CapState;
   // Net P&L of the most recent closed trades on this connection, oldest first.
   closeNets: number[];
+  // Defaults to the frozen real-account caps. The demo passes its own caps, and the logic stays the same.
+  rules?: CapRules;
 };
 
 export type AutoGate = { ok: true; pf: number } | { ok: false; reason: string };
@@ -16,7 +18,7 @@ export type AutoGate = { ok: true; pf: number } | { ok: false; reason: string };
 export function autoGate(ctx: AutoContext): AutoGate {
   const pause = pauseCheck(ctx.closeNets);
   if (pause.paused) return { ok: false, reason: `paused: PF ${pause.pf.toFixed(3)} over the last ${pause.n} closes is below ${FORWARD_RULES.pause.minPf}` };
-  const cap = checkCaps(ctx.caps, ctx.notionalUsdt);
+  const cap = checkCaps(ctx.caps, ctx.notionalUsdt, ctx.rules);
   if (!cap.ok) return { ok: false, reason: cap.reason };
   return { ok: true, pf: pause.pf };
 }
