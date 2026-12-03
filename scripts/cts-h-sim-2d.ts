@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
+import { REPLAY_WARMUP_BARS } from "../src/lib/desk/process.ts";
 import { captureReplay, runReplay } from "./cts-h-replay.ts";
 
 // Two-day trade simulation on the first 20 markets, with the same coordinated Axis/Block/DCA/Relate settings as the
@@ -11,14 +12,15 @@ import { captureReplay, runReplay } from "./cts-h-replay.ts";
 
 const SYMBOLS = Number(process.env.SIM_SYMBOLS ?? 20);
 const HOURS = Number(process.env.SIM_HOURS ?? 48);
-const PREHOURS = 72;
+const PREHOURS = Number(process.env.SIM_PREHOURS ?? 48);
 const SLIP_BPS = 1;
 const CONNECTION = "bingx-public" as const;
 const outDir = process.argv[2] ?? "reports/sim-2d-20";
 
 const settings = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: true, dca: true, relate: true });
 const symbols = REPLAY_SYMBOLS.slice(0, SYMBOLS);
-const history = PREHOURS + HOURS + 12;
+// The replay needs exactly WARMUP + prehistory + trade bars inside its window, so the capture must hold at least that many.
+const history = REPLAY_WARMUP_BARS + PREHOURS + HOURS + 12;
 
 const t0 = performance.now();
 const capture = await captureReplay(CONNECTION, symbols, undefined, history, "1h");
@@ -48,6 +50,22 @@ const rows = hours.map((h) => {
 });
 
 const f = (n: number, d = 4) => n.toFixed(d);
+const rep = run.report as unknown as Record<string, unknown>;
+const diagnostics = {
+  ready: rep.ready,
+  symbols: rep.symbols,
+  evaluatedConfigs: rep.evaluatedConfigs,
+  disabledConfigs: rep.disabledConfigs,
+  rejectedPf: rep.rejectedPf,
+  selected: rep.selected,
+  prePf: rep.prePf,
+  samplesPre: rep.samplesPre,
+  samplesLive: rep.samplesLive,
+  bookNetPre: rep.bookNetPre,
+  bookNetLive: rep.bookNetLive,
+  unavailable: rep.unavailable,
+  coverage: rep.coverage,
+};
 const lines = [
   `# Two-day trade sim, ${SYMBOLS} markets, 1h candles`,
   "",
@@ -58,11 +76,18 @@ const lines = [
   "",
   `- Closes: ${replay.samples} (wins ${replay.wins})`,
   `- Net (closed, after cost): ${f(replay.net)} USDT`,
+  `- Prehistory: ${PREHOURS} hours, trade sim: ${HOURS} hours, ${SYMBOLS} markets`,
   `- Gross profit / gross loss: ${f(replay.grossProfit)} / ${f(replay.grossLoss)}`,
   `- PF: ${f(replay.pf, 3)}`,
   `- Equity at end (net + open marks): ${f(replay.equity)} USDT, open marks ${f(replay.openPnl)}`,
   `- Drawdown: ${f(replay.drawdown)} USDT`,
   `- Hourly green share: ${replay.green} of the active hours`,
+  "",
+  "## Selection diagnostics",
+  "",
+  "```json",
+  JSON.stringify(diagnostics, null, 1),
+  "```",
   "",
   "## Performance",
   "",
@@ -82,5 +107,5 @@ const lines = [
 
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "sim.md"), lines.join("\n"));
-writeFileSync(join(outDir, "hourly.json"), JSON.stringify({ summary: replay, captureMs, replayMs, rows }, null, 1));
+writeFileSync(join(outDir, "hourly.json"), JSON.stringify({ summary: replay, diagnostics, captureMs, replayMs, rows }, null, 1));
 console.log(lines.join("\n"));
