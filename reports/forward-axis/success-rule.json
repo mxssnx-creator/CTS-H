@@ -1,0 +1,10 @@
+{
+  "rule": "Forward success for the frozen x01 Axis configuration",
+  "fixedBeforeNewPeriods": true,
+  "judgedOn": "4-hour periods whose periodEnd is after this file's commit time, in ledger.jsonl order",
+  "periodsRequired": 84,
+  "passIf": { "pfAtLeast": 1.10, "netPositive": true },
+  "failIf": "any 20 consecutive closes with PF below 1.10 pause automatic entries (src/lib/desk/forward-rules.ts)",
+  "notJudgedOn": "backfilled periods scored before this file existed, and any period used to choose settings",
+  "changes": "Lanes, last-N windows, ranges and floors are NOT changed on the forward ledger. Any change starts a new rule and a new count from zero."
+}
