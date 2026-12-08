@@ -574,6 +574,16 @@ function pushPnl(cell: Cell, pnl: number) {
   cell.pf = cell.gl < 1e-12 ? (cell.gw > 1e-12 ? 4 : 0) : cell.gw / cell.gl;
 }
 
+function passedBase(cell: Cell, floors: Floors, settings?: PfSettings) {
+  const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), cell.n, settings);
+  return (
+    cell.n >= BASE_MIN_CLOSES &&
+    cell.pf >= lifetimeFloor &&
+    cell.net > 0 &&
+    !(cell.pf >= PF_NO_LOSS_NEAR && cell.net <= 1e-6)
+  );
+}
+
 export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
   const recent = Math.max(0, cell.lastN.length - LASTN.valid);
   const suspension = Math.max(0, cell.lastN.length - LASTN.disable);
@@ -599,12 +609,7 @@ export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
   const recentFloor = requiredPf(floors.short, samples, settings);
   cell.requiredRecentPf = recentFloor;
   const pass = samples >= required && profitFactor(gains, losses) >= recentFloor && net >= 0;
-  const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), cell.n, settings);
-  const proven =
-    cell.n >= BASE_MIN_CLOSES &&
-    cell.pf >= lifetimeFloor &&
-    cell.net > 0 &&
-    !(cell.pf >= PF_NO_LOSS_NEAR && cell.net <= 1e-6);
+  const proven = passedBase(cell, floors, settings);
   const followThrough =
     !settings?.autoPf ||
     !settings.autoPfRecent ||
@@ -1187,7 +1192,7 @@ export type HourPoint = {
 };
 
 type HourAcc = Omit<HourPoint, "net" | "pf">;
-type ReplayGate = { cell: Cell; floors: Floors; settings: StrategySettings };
+type ReplayGate = { cell: Cell; floors: Floors; settings: StrategySettings; baseOnly?: boolean };
 type EquityStats = { net: number; peak: number; trough: number; drawdown: number };
 type IndicationSummary = ReplaySummary & {
   selected: number;
@@ -1277,6 +1282,13 @@ export type ReplayOpts = {
   connection?: ConnectionId;
   profile?: ReplayProfile;
   onQualified?: (row: QualifiedReplay) => void;
+  onBaseQualified?: (row: QualifiedReplay & {
+    indication: Indication;
+    range: "short" | "wide";
+    side: Side;
+    tpAtr: number;
+    slOfTp: number;
+  }) => void;
   strategies?: StrategySettings;
   trailing?: boolean;
   selectedOnly?: boolean;
@@ -1423,6 +1435,7 @@ function replayWindow(
   interval: CandleInterval,
   gate?: ReplayGate,
   gateAtBar?: boolean[],
+  settleAtEnd = true,
 ) {
   let leg: OpenLeg | null = null;
   let priorMark = 0;
@@ -1460,7 +1473,9 @@ function replayWindow(
             ? stopCappedQty(planned, bar.o, stopDistance, cost, throttle ? side : 0)
             : notional / bar.o,
           hold: 0,
-          active: gate?.cell.validExec ?? true,
+          active: gate?.baseOnly
+            ? passedBase(gate.cell, gate.floors, gate.settings)
+            : gate?.cell.validExec ?? true,
         };
       }
     }
@@ -1469,7 +1484,7 @@ function replayWindow(
         ? Math.ceil(trailRules.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
         : MAX_HOLD;
       const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, maxHold);
-      if (hit || offset === slots.length - 1) {
+      if (hit || (settleAtEnd && offset === slots.length - 1)) {
         const pnl = closePnl(leg.side, leg.entry, hit?.exit ?? bar.c, leg.qty, cost);
         earlierPnl = priorPnl;
         priorPnl = pnl;
@@ -1785,6 +1800,13 @@ export function simulateSessions(
         bars.map((_, i) => signalAt(indication, bars, series, i)),
       ]),
     );
+    const directionSignals = (side: Side) => new Map(
+      [...signalsByIndication].map(([indication, signals]) => [
+        indication, signals.map((signal): Side | 0 => signal === side ? side : 0),
+      ]),
+    );
+    const longs = opts?.onBaseQualified ? directionSignals(1) : new Map<Indication, (Side | 0)[]>();
+    const shorts = opts?.onBaseQualified ? directionSignals(-1) : new Map<Indication, (Side | 0)[]>();
     for (const config of configs) {
       if (excluded.has(`${symbol}|${config.key}`)) {
         disabledConfigs++;
@@ -1792,6 +1814,25 @@ export function simulateSessions(
       }
       const { indication, tpAtr, slOfTp } = config;
       const signals = signalsByIndication.get(indication)!;
+      if (opts?.onBaseQualified && preferences && config.liveFloor && config.coordination === "fixed") {
+        for (const side of [1, -1] as const) {
+          const directionalSignals = side === 1 ? longs.get(indication)! : shorts.get(indication)!;
+          replayWindow(
+            bars, series.atr, directionalSignals, WARMUP, preWork, notional, cost, tpAtr, slOfTp,
+            true, "fixed", false, preferences, interval, undefined, undefined, false,
+          );
+          const gate = replayGate(symbol, config, preWork, floors, preferences);
+          replayWindow(
+            bars, series.atr, directionalSignals, replayFrom, liveWork, notional, cost, tpAtr, slOfTp,
+            true, "fixed", false, preferences, interval, { ...gate, baseOnly: true }, undefined, false,
+          );
+          const realized = rankPre(liveWork);
+          if (realized.n > 0) opts.onBaseQualified({
+            symbol, key: config.key, indication, range: config.range, side, tpAtr, slOfTp,
+            samples: realized.n, grossProfit: realized.grossProfit, grossLoss: realized.grossLoss,
+          });
+        }
+      }
       replayWindow(
         bars,
         series.atr,
