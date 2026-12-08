@@ -125,3 +125,18 @@ test("a window reads only its most recent closes", () => {
   assert.deepEqual(windowPf(closes, 5), { pf: 0.3, n: 5 }, "gross profit 3 over gross loss 10");
   assert.equal(windowPf([], 5).pf, 1, "empty windows are neutral");
 });
+
+test("selection skips a count in its pause and takes the highest count that is available and passes", () => {
+  const evidence = (count: number) => ({ pf: 3, n: 20, step: 1, paused: count === 4 });
+  const choice = selectBlockCount({
+    maxCount: 4,
+    ratio: 1,
+    steps: 3,
+    defaultPf: 1.1,
+    pfRatio: 1.1,
+    normalPf: 1,
+    minSamples: 4,
+    evidence,
+  });
+  assert.equal(choice.count, 3, "the paused count 4 is skipped, not chosen or ended on");
+});

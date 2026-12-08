@@ -1,8 +1,7 @@
 import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
-import { EntryGates, type GateDecision, gateParamsOf } from "./entry-gates.ts";
-import type { LiveGates } from "./live-gates.ts";
+import type { GateDecision } from "./entry-gates.ts";
+import { LiveGates } from "./live-gates.ts";
 import {
-  advanceLifecycle,
   BLOCK_LOOKBACK_DEFAULT,
   BLOCK_MIN_SAMPLES_DEFAULT,
   BLOCK_PF_RATIO_DEFAULT,
@@ -152,7 +151,8 @@ function chooseBlockCount(
     minSamples: strategy.blockMinSamples ?? BLOCK_MIN_SAMPLES_DEFAULT,
     evidence: (count) => {
       const own = windowPf(countCloses(count), lookback);
-      return { pf: own.pf, n: own.n, step: lifecycleOf(count)?.incrementStep ?? 1 };
+      const life = lifecycleOf(count);
+      return { pf: own.pf, n: own.n, step: life?.incrementStep ?? 1, paused: (life?.remaining ?? 0) > 0 };
     },
   });
 }
@@ -2155,14 +2155,10 @@ export function managedHoldout(
   interval: CandleInterval,
 ) {
   const ledger = new RelationLedger();
-  // Block count model (see chooseBlockCount): the count sets the entry volume in place of scale-in rungs. Each count keeps
-  // its own tape and lifecycle per configuration and direction; base-volume closes form the normal PF the counts are judged against.
+  // The entry gates and Block counts are the paper engine's state (live-gates.ts), so the replay and the paper engine run one
+  // implementation. Count closes settle at the end of each candle, so a close within a candle only influences later candles.
+  const live = new LiveGates();
   const countModel = strategy.block && strategy.blockModel === "count";
-  const lifecycle = new Map<string, CountLifecycle>();
-  // K-N's entry gates (entry-gates.ts). An entry the gates do not execute still runs as a shadow with the same exit, so
-  // the outcome stream they read is the configuration's whole stream, as in K-N's derivation.
-  const { axis: axisParams, recovery: recoveryParams } = gateParamsOf(strategy);
-  const gated = axisParams !== null || recoveryParams !== null;
   const states = inputs.map((input) => ({
     input,
     exact: `${interval === "1h" ? "" : `${interval}|`}${input.symbol}|${input.config.key}`,
@@ -2170,7 +2166,6 @@ export function managedHoldout(
     closed: input.pre.filter((row) => row.trades > 0).map((row) => row.realized),
     leg: null as OpenLeg | null,
     shadow: null as OpenLeg | null,
-    gates: gated ? new EntryGates(axisParams, recoveryParams) : null,
     priorPnl: undefined as number | undefined,
     earlierPnl: undefined as number | undefined,
     priorMark: 0,
@@ -2195,7 +2190,9 @@ export function managedHoldout(
         const tp = bar.o + side * distance;
         const sl = bar.o - side * distance * config.slOfTp;
         if (tp > 0 && sl > 0) {
-          const decision = state.gates?.decide() ?? null;
+          // K-N's entry gates (entry-gates.ts). An entry they do not execute still runs as a shadow with the same exit, so
+          // the outcome stream they read is the configuration's whole stream, as in K-N's derivation.
+          const decision = live.decide(exact, strategy);
           if (decision && !decision.execute) {
             // Not executed: it runs as a shadow with the same exit, at unit size, so the gates read its outcome.
             state.shadow = { side, entry: bar.o, tp, sl, qty: 1, hold: 0, gate: decision };
@@ -2208,9 +2205,9 @@ export function managedHoldout(
             if (countModel) {
               const choice = chooseBlockCount(
                 strategy,
-                ledger.recent(`${tape}|base`),
-                (count) => ledger.recent(`${tape}|block${count}`),
-                (count) => lifecycle.get(`${tape}|${count}`),
+                live.baseCloses(tape),
+                (count) => live.countCloses(tape, count),
+                (count) => live.countLifecycle(tape, count),
               );
               sized *= choice.multiplier;
               blockCount = choice.count;
@@ -2247,7 +2244,7 @@ export function managedHoldout(
           if (state.closed.length > 50) state.closed.shift();
           state.earlierPnl = state.priorPnl;
           state.priorPnl = pnl;
-          if (leg.gate) state.gates?.closed(pnl, leg.gate);
+          if (leg.gate) live.settle(exact, pnl, leg.gate);
           if (countModel) countSettled.push({ tape: `${exact}|${leg.side}`, count: leg.blockCount ?? 0, pnl });
           if (strategy.relate) settled.push({ exact, symbol, side: leg.side, pnl });
           state.leg = null;
@@ -2261,7 +2258,7 @@ export function managedHoldout(
         const hit = exitOnBar(shadow.side, shadow.tp, shadow.sl, bar, ++shadow.hold, maxHold);
         if (hit || offset === hours - 1) {
           const pnl = closePnl(shadow.side, shadow.entry, hit?.exit ?? bar.c, shadow.qty, cost);
-          state.gates?.closed(pnl, shadow.gate!);
+          live.settle(exact, pnl, shadow.gate!);
           state.shadow = null;
         } else advanceProtection(shadow, bar, config.coordination, cost, strategy);
       }
@@ -2275,18 +2272,7 @@ export function managedHoldout(
     // A close within this candle can only influence orders in later candles.
     for (const close of settled)
       recordRelationClose(ledger, close.exact, close.symbol, close.side, close.pnl, interval);
-    for (const close of countSettled) {
-      if (close.count > 0) {
-        ledger.record(`${close.tape}|block${close.count}`, close.pnl);
-        const id = `${close.tape}|${close.count}`;
-        lifecycle.set(id, advanceLifecycle(lifecycle.get(id), {
-          count: close.count,
-          netPnl: close.pnl,
-          steps: strategy.blockSteps ?? BLOCK_STEPS_DEFAULT,
-          pauseCount: close.count,
-        }));
-      } else ledger.record(`${close.tape}|base`, close.pnl);
-    }
+    for (const close of countSettled) live.settleCount(close.tape, close.count, close.pnl, strategy);
   }
   return states.map((state) => state.rows);
 }

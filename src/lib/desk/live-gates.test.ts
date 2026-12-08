@@ -126,3 +126,28 @@ test("changing a gate or count setting starts their state again, as a new replay
   assert.equal(live.countCloses("c1|1", 2).length, 0, "the count tape restarts under new settings");
   assert.equal(live.countLifecycle("c1|1", 2), undefined);
 });
+
+test("a profit pauses its count for that many later closes on its tape, and other tapes are unaffected", () => {
+  const live = new LiveGates();
+  const strategy = settings({ block: true, blockModel: "count", blockLevels: 4 });
+  live.decide("c1", strategy);
+  live.settleCount("c1|1", 2, 3, strategy);
+  assert.equal(live.countLifecycle("c1|1", 2)?.remaining, 2, "the profit sets the count's own pause");
+  live.settleCount("c1|1", 0, 1, strategy);
+  assert.equal(live.countLifecycle("c1|1", 2)?.remaining, 1, "a later base close counts it down");
+  live.settleCount("c2|1", 0, 1, strategy);
+  assert.equal(live.countLifecycle("c1|1", 2)?.remaining, 1, "a close on another tape does not");
+  live.settleCount("c1|1", 0, 1, strategy);
+  assert.equal(live.countLifecycle("c1|1", 2)?.remaining, 0, "the pause ends after its count of later closes");
+});
+
+test("a loss on a count clears its own pause, and a profit on another count does not touch it", () => {
+  const live = new LiveGates();
+  const strategy = settings({ block: true, blockModel: "count", blockLevels: 4 });
+  live.decide("c1", strategy);
+  live.settleCount("c1|1", 2, 3, strategy);
+  live.settleCount("c1|1", 3, 3, strategy);
+  assert.equal(live.countLifecycle("c1|1", 2)?.remaining, 1, "a later profit on another count counts it down");
+  live.settleCount("c1|1", 2, -1, strategy);
+  assert.equal(live.countLifecycle("c1|1", 2)?.remaining, 0, "its own loss clears its pause");
+});

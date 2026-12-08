@@ -113,7 +113,8 @@ export type CountLifecycle = {
 };
 
 // A count's losses raise its recovery level once it has seen as many non-positive closes as its own count. A profit
-// resets the level to 1 and starts the pause. Each count keeps its own state.
+// resets the level to 1 and starts the pause: the count is unavailable for `pauseCount` later closes on its tape, which
+// count it down (LiveGates.settleCount). A loss clears its own pause. Each count keeps its own state.
 export function advanceLifecycle(
   previous: CountLifecycle | undefined,
   input: { count: number; netPnl: number; steps: number; pauseCount: number },
@@ -133,7 +134,8 @@ export function advanceLifecycle(
   };
 }
 
-export type CountEvidence = { pf: number; n: number; step: number };
+// `paused`: the count is in its pause after a profit and is not available for selection (K-N's unavailable Block sets).
+export type CountEvidence = { pf: number; n: number; step: number; paused?: boolean };
 
 export type CountChoice = {
   count: number;
@@ -156,6 +158,7 @@ export function selectBlockCount(input: {
   const top = Math.min(BLOCK_COUNT_MAX, Math.max(BLOCK_COUNT_MIN, Math.floor(input.maxCount)));
   for (let count = top; count >= BLOCK_COUNT_MIN; count--) {
     const ev = input.evidence(count);
+    if (ev.paused) continue;
     const increment = volumeIncrement(count, input.ratio, input.steps, ev.step);
     const decision = resolveDecision({
       defaultPf: input.defaultPf,
