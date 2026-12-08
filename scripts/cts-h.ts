@@ -36,15 +36,21 @@ import {
   normalizeStrategies,
   type StrategySettings,
 } from "../src/lib/desk/strategies.ts";
-import { captureReplay, renderReplay, runReplay, type Capture } from "./cts-h-replay.ts";
+import {
+  captureReplay,
+  compactSetEvaluations,
+  renderReplay,
+  runReplay,
+  type Capture,
+} from "./cts-h-replay.ts";
 
 const HELP = `CTS-H BingX Trading Desk
   brief [--connection bingx-x02] [--symbol ETH-USDT]
   replay [--connection bingx-x01|bingx-x02|both] [--hours 48] [--pre-hours 48] [--interval 1m|5m|15m|30m|1h|4h]
          [--symbols BTC-USDT,ETH-USDT] [--end ISO] [--history-hours 132] [--input candles.json] [--capture candles.json]
-         [--profile coordinated|filtered|baseline|both|all] [--indication NAME|all] [--range short|wide]
-         [--strategies none|axis,block,dca,relate] [--min-pf 1.0] [--auto-pf on|off]
-         [--strategy-settings config.json] [--volume-factor 1.0] [--selected-only] [--independent-indications] [--reselect-hours 24] [--html report.html]
+         [--profile coordinated|filtered|baseline|both|all (default coordinated)] [--indication NAME|all] [--range short|wide]
+         [--strategies none|axis,block,dca,relate] [--min-pf 1.0] [--auto-pf on|off (default on)]
+         [--strategy-settings config.json] [--volume-factor 1.0] [--selected-only] [--set-details] [--independent-indications] [--reselect-hours 24] [--html report.html]
   doctor
   account --connection bingx-x02
   propose --connection bingx-x02 --symbol ETH-USDT --side long --qty N --stop N --target N --why TEXT
@@ -134,6 +140,7 @@ async function main() {
       "strategy-settings": { type: "string" },
       "volume-factor": { type: "string" },
       "selected-only": { type: "boolean" },
+      "set-details": { type: "boolean" },
       "independent-indications": { type: "boolean" },
       "reselect-hours": { type: "string" },
       "min-pf": { type: "string" },
@@ -248,8 +255,10 @@ async function main() {
     const volume = values["volume-factor"];
     const minimumPf = values["min-pf"];
     const autoPf = values["auto-pf"];
-    const reselectHours = values["reselect-hours"] === undefined ? undefined :
-      number(values["reselect-hours"], "reselection hours", [0, 336]);
+    const reselectHours =
+      values["reselect-hours"] === undefined
+        ? undefined
+        : number(values["reselect-hours"], "reselection hours", [0, 336]);
     if (reselectHours !== undefined && !Number.isInteger(reselectHours))
       throw new Error("Reselection hours must be a whole number.");
     if (autoPf && autoPf !== "on" && autoPf !== "off")
@@ -314,6 +323,7 @@ async function main() {
           indication: indication as Indication | undefined,
           range,
           selectedOnly: values["selected-only"],
+          includeSetEvaluations: values["set-details"],
           independentIndications: values["independent-indications"],
           reselectHours,
         }),
@@ -321,19 +331,47 @@ async function main() {
     });
     if (values.capture) await writeFile(values.capture, JSON.stringify(captures), { flag: "wx" });
     if (values.html) await writeFile(values.html, renderReplay(runs), { flag: "wx" });
-    print(
-      runs.map(({ report, ...run }) => ({
-        ...run,
-        symbols: report.symbols,
-        unavailable: report.unavailable,
-        qualifying: report.proven,
-        evaluatedConfigs: report.evaluatedConfigs,
-        disabledConfigs: report.disabledConfigs,
-        rejectedPf: report.rejectedPf,
-        strategyActions: report.strategyActions,
-        indicationSummaries: report.indicationSummaries,
-        chosen: report.bookNames,
-      })),
+    console.log(
+      JSON.stringify(
+        runs.map((run) => ({
+          ...run,
+          report: undefined,
+          symbols: run.report.symbols,
+          unavailable: run.report.unavailable,
+          qualifying: run.report.proven,
+          evaluatedConfigs: run.report.evaluatedConfigs,
+          disabledConfigs: run.report.disabledConfigs,
+          rejectedPf: run.report.rejectedPf,
+          summary: {
+            pre: {
+              closes: run.report.samplesPre,
+              pf: run.report.prePf,
+              net: run.report.preNet,
+              selectedBookNet: run.report.bookNetPre,
+              selectedBookDrawdown: run.report.bookDrawdownPre,
+            },
+            holdout: {
+              closes: run.report.samplesLive,
+              pf: run.report.livePf,
+              net: run.report.liveNet,
+              selectedBookCloses: run.report.bookLive.reduce((sum, item) => sum + item.trades, 0),
+              selectedBookNet: run.report.bookNetLive,
+              selectedBookDrawdown: run.report.bookDrawdownLive,
+              positivePeriods: run.report.greenBookLive,
+              periods: run.report.bookLive.length,
+            },
+          },
+          resultsBySize: run.variants,
+          selected: run.report.selected,
+          hourlyHoldout: run.report.bookLive,
+          strategyComparisons: run.report.strategyComparisons,
+          strategyActions: run.report.strategyActions,
+          coordinationSummaries: run.report.coordinationSummaries,
+          setDetails: values["set-details"] ? compactSetEvaluations([run]) : undefined,
+          indicationSummaries: run.report.indicationSummaries,
+          chosen: run.report.bookNames,
+        })),
+      ),
     );
     if (runs.some((run) => !run.report.ready || run.report.unavailable.length))
       process.exitCode = 2;

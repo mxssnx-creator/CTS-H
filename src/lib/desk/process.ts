@@ -96,6 +96,38 @@ export type Cell = {
   leg: OpenLeg | null;
 };
 
+export type CellGateReason =
+  | "qualified"
+  | "outside-live-floor"
+  | "insufficient-lastn-samples"
+  | "lastn-pf-below-required"
+  | "lastn-net-negative"
+  | "last12-follow-through"
+  | "lifetime-proof-failed";
+
+export type CellGateResult = {
+  qualified: boolean;
+  disabled: boolean;
+  reason: CellGateReason;
+  requiredSamples: number;
+  recentWindow: number;
+  recentSamples: number;
+  recentNet: number;
+  recentPf: number;
+  requiredRecentPf: number;
+  followThroughWindow: number;
+  followThroughSamples: number;
+  followThroughNet: number;
+  followThroughPf: number;
+  followThroughRequired: number;
+  followThroughPassed: boolean;
+  lifetimeSamples: number;
+  lifetimeNet: number;
+  lifetimePf: number;
+  requiredLifetimePf: number;
+  lifetimeProven: boolean;
+};
+
 type OpenLeg = {
   side: Side;
   entry: number;
@@ -232,15 +264,17 @@ function coordinatedConfigs(trailing: boolean, preferences?: StrategySettings, s
         preferences.enabledIndications.length === INDICATIONS.length))
   )
     return candidates;
-  return candidates.filter(
-    ({ coordination }) =>
-      coordination === "fixed" || (trailing && preferences?.[coordination] === true),
-  ).filter(
-    (config) =>
-      !preferences ||
-      (preferences.enabledIndications.includes(config.indication) &&
-        (config.range === "short" ? preferences.shortRange : preferences.wideRange)),
-  );
+  return candidates
+    .filter(
+      ({ coordination }) =>
+        coordination === "fixed" || (trailing && preferences?.[coordination] === true),
+    )
+    .filter(
+      (config) =>
+        !preferences ||
+        (preferences.enabledIndications.includes(config.indication) &&
+          (config.range === "short" ? preferences.shortRange : preferences.wideRange)),
+    );
 }
 
 export function atrSeries(bars: Bar[], n = 14): number[] {
@@ -380,10 +414,26 @@ export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Si
       const slow = s.ema21[i]!;
       const previous = s.ema9[i - 1]!;
       const trend = fast - slow;
-      if (trend > 0.12 * a && fast > previous && b.l <= fast && b.c > fast &&
-          impulse > 0.12 && s.rsi[i]! > 50 && s.rsi[i]! < 75) return 1;
-      if (trend < -0.12 * a && fast < previous && b.h >= fast && b.c < fast &&
-          impulse < -0.12 && s.rsi[i]! < 50 && s.rsi[i]! > 25) return -1;
+      if (
+        trend > 0.12 * a &&
+        fast > previous &&
+        b.l <= fast &&
+        b.c > fast &&
+        impulse > 0.12 &&
+        s.rsi[i]! > 50 &&
+        s.rsi[i]! < 75
+      )
+        return 1;
+      if (
+        trend < -0.12 * a &&
+        fast < previous &&
+        b.h >= fast &&
+        b.c < fast &&
+        impulse < -0.12 &&
+        s.rsi[i]! < 50 &&
+        s.rsi[i]! > 25
+      )
+        return -1;
       return 0;
     }
     case "rsiRecovery": {
@@ -438,6 +488,16 @@ export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Si
       if (impulse > 0.35) return 1;
       if (impulse < -0.35) return -1;
       return 0;
+    case "atrMomentum": {
+      const lookback = 8;
+      const prior = bars[i - lookback];
+      const atr = s.atr[i] ?? 0;
+      if (!prior || !(atr > 0)) return 0;
+      const delta = b.c - prior.c;
+      const threshold = 0.9 * atr * Math.sqrt(lookback / 3);
+      if (Math.abs(delta) <= threshold) return 0;
+      return delta > 0 ? 1 : -1;
+    }
     case "break": {
       let hi = -Infinity;
       let lo = Infinity;
@@ -531,9 +591,11 @@ export function indicationBoard(bars: Bar[]): IndicationRow[] {
                         ? `Band deviation ${z.toFixed(2)} · RSI ${series.rsi[i]!.toFixed(1)}`
                         : name === "volumeBreak" || name === "squeezeBreak"
                           ? `Volume ${b.v.toFixed(2)} · range and volatility filter`
-                          : name === "momentumPullback" || name === "rsiRecovery"
-                            ? `RSI ${series.rsi[i]!.toFixed(1)} · EMA trend`
-                        : `vol ${b.v.toFixed(2)} vs ema ${series.vol[i]!.toFixed(2)}`;
+                          : name === "atrMomentum"
+                            ? `8-bar move ${((b.c - closed[i - 8]!.c) / a).toFixed(2)} ATR`
+                            : name === "momentumPullback" || name === "rsiRecovery"
+                              ? `RSI ${series.rsi[i]!.toFixed(1)} · EMA trend`
+                              : `vol ${b.v.toFixed(2)} vs ema ${series.vol[i]!.toFixed(2)}`;
     return { name, side, detail };
   });
 }
@@ -573,7 +635,7 @@ function pushPnl(cell: Cell, pnl: number) {
   cell.pf = cell.gl < 1e-12 ? (cell.gw > 1e-12 ? 4 : 0) : cell.gw / cell.gl;
 }
 
-export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
+export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings): CellGateResult {
   const recent = Math.max(0, cell.lastN.length - LASTN.valid);
   const suspension = Math.max(0, cell.lastN.length - LASTN.disable);
   let gains = 0;
@@ -594,25 +656,70 @@ export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
     }
   }
   const samples = cell.lastN.length - recent;
-  const required = settings?.autoPf ? settings.autoPfSamples : LASTN.minSamples;
+  const required = settings?.autoPf
+    ? Math.max(LASTN.minSamples, settings.autoPfSamples)
+    : LASTN.minSamples;
   const recentFloor = requiredPf(floors.short, samples, settings);
   cell.requiredRecentPf = recentFloor;
-  const pass = samples >= required && profitFactor(gains, losses) >= recentFloor && net >= 0;
+  const recentPf = profitFactor(gains, losses);
+  const pass = samples >= required && recentPf >= recentFloor && net >= 0;
   const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), cell.n, settings);
   const proven =
     cell.n >= 6 &&
     cell.pf >= lifetimeFloor &&
     cell.net > 0 &&
     !(cell.pf >= PF_NO_LOSS_NEAR && cell.net <= 1e-6);
-  const followThrough =
-    !settings?.autoPf ||
-    !settings.autoPfRecent ||
-    cell.lastN.length - suspension < Math.max(3, Math.ceil(required / 2)) ||
-    (suspensionNet > 0 &&
-      profitFactor(recentGains, recentLosses) >= Math.max(floors.base, floors.short, 1));
-  cell.validExec = cell.liveFloor && pass && followThrough && (cell.n < 6 || proven);
-  cell.disabled =
-    !cell.validExec && cell.lastN.length - suspension >= LASTN.minSamples && suspensionNet < 0;
+  const followThroughSamples = cell.lastN.length - suspension;
+  const followThroughRequired = Math.min(LASTN.disable, Math.max(3, Math.ceil(required / 2)));
+  const followThroughPf = profitFactor(recentGains, recentLosses);
+  const followThroughChecked =
+    Boolean(settings?.autoPf && settings.autoPfRecent) &&
+    followThroughSamples >= followThroughRequired;
+  const followThroughPassed =
+    !followThroughChecked ||
+    (suspensionNet > 0 && followThroughPf >= Math.max(floors.base, floors.short, 1));
+  const qualified = cell.liveFloor && pass && followThroughPassed && (cell.n < 6 || proven);
+  const disabled =
+    !qualified &&
+    followThroughSamples >= Math.min(LASTN.minSamples, LASTN.disable) &&
+    suspensionNet < 0;
+  const reason: CellGateReason = !cell.liveFloor
+    ? "outside-live-floor"
+    : samples < required
+      ? "insufficient-lastn-samples"
+      : recentPf < recentFloor
+        ? "lastn-pf-below-required"
+        : net < 0
+          ? "lastn-net-negative"
+          : !followThroughPassed
+            ? "last12-follow-through"
+            : cell.n >= 6 && !proven
+              ? "lifetime-proof-failed"
+              : "qualified";
+  cell.validExec = qualified;
+  cell.disabled = disabled;
+  return {
+    qualified,
+    disabled,
+    reason,
+    requiredSamples: required,
+    recentWindow: LASTN.valid,
+    recentSamples: samples,
+    recentNet: net,
+    recentPf,
+    requiredRecentPf: recentFloor,
+    followThroughWindow: LASTN.disable,
+    followThroughSamples,
+    followThroughNet: suspensionNet,
+    followThroughPf,
+    followThroughRequired,
+    followThroughPassed,
+    lifetimeSamples: cell.n,
+    lifetimeNet: cell.net,
+    lifetimePf: cell.pf,
+    requiredLifetimePf: lifetimeFloor,
+    lifetimeProven: cell.n < 6 || proven,
+  };
 }
 
 function blankCell(
@@ -683,8 +790,13 @@ function advance(
       const side = sides[i] ?? 0;
       cell.cursorT = b.t;
       if (!side) continue;
-      const tpDist = targetDistance(cell.tpAtr, a, b.c, POSITION_RT_COST_PCT,
-        CANDLE_INTERVALS[interval] <= 15 * 60_000 ? trailRules?.microTargetCosts : 0);
+      const tpDist = targetDistance(
+        cell.tpAtr,
+        a,
+        b.c,
+        POSITION_RT_COST_PCT,
+        CANDLE_INTERVALS[interval] <= 15 * 60_000 ? trailRules?.microTargetCosts : 0,
+      );
       const slDist = cell.slOfTp * tpDist;
       const tp = b.c + side * tpDist;
       const sl = b.c - side * slDist;
@@ -707,9 +819,10 @@ function advance(
     }
     const leg = cell.leg;
     leg.hold += 1;
-    const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000 && trailRules
-      ? Math.ceil(trailRules.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
-      : MAX_HOLD;
+    const maxHold =
+      CANDLE_INTERVALS[interval] <= 15 * 60_000 && trailRules
+        ? Math.ceil((trailRules.microHoldMinutes * 60_000) / CANDLE_INTERVALS[interval])
+        : MAX_HOLD;
     const hit = exitOnBar(leg.side, leg.tp, leg.sl, b, leg.hold, maxHold);
     cell.cursorT = b.t;
     if (!hit) {
@@ -802,7 +915,10 @@ export function syncBooks(
     if (bars.length < 24) continue;
     symbols += 1;
     const lastT = bars.at(-1)!.t;
-    const excluded = excludedConfigurations(step === REPLAY_HOUR ? connection : undefined, lastT + step);
+    const excluded = excludedConfigurations(
+      step === REPLAY_HOUR ? connection : undefined,
+      lastT + step,
+    );
     const series = buildSeries(bars);
     const sides = {} as Record<Indication, Array<Side | 0>>;
     for (const indication of indications) {
@@ -910,8 +1026,13 @@ export function openFromPerforming(
     const side = (c.signal ?? c.side) as Side;
     const a = Math.max(m.atr, m.price * 0.0004);
     const interval = opts.interval ?? "1h";
-    const tpDist = targetDistance(c.tpAtr, a, m.price, POSITION_RT_COST_PCT,
-      CANDLE_INTERVALS[interval] <= 15 * 60_000 ? opts.strategies?.microTargetCosts : 0);
+    const tpDist = targetDistance(
+      c.tpAtr,
+      a,
+      m.price,
+      POSITION_RT_COST_PCT,
+      CANDLE_INTERVALS[interval] <= 15 * 60_000 ? opts.strategies?.microTargetCosts : 0,
+    );
     const slDist = c.slOfTp * tpDist;
     const tp = m.price + side * tpDist;
     const sl = m.price - side * slDist;
@@ -924,7 +1045,9 @@ export function openFromPerforming(
         });
     const exact = opts.evidence?.recent(`${c.id}|${side}`) ?? [];
     const related = opts.strategies
-      ? (opts.evidence?.recent(relationKey(opts.strategies.relateScope, c.symbol, side, interval)) ?? [])
+      ? (opts.evidence?.recent(
+          relationKey(opts.strategies.relateScope, c.symbol, side, interval),
+        ) ?? [])
       : [];
     const { qty, plan, sizing } = opts.strategies
       ? managedEntry(
@@ -970,9 +1093,10 @@ export function openFromPerforming(
       plan,
       sizing,
       interval,
-      maxHoldBars: CANDLE_INTERVALS[interval] <= 15 * 60_000 && opts.strategies
-        ? Math.ceil(opts.strategies.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
-        : MAX_HOLD,
+      maxHoldBars:
+        CANDLE_INTERVALS[interval] <= 15 * 60_000 && opts.strategies
+          ? Math.ceil((opts.strategies.microHoldMinutes * 60_000) / CANDLE_INTERVALS[interval])
+          : MAX_HOLD,
       hold: 0,
       dca: 0,
       openedAt: Date.now(),
@@ -1221,6 +1345,11 @@ export type SessionReport = {
   disabledConfigs: number;
   rejectedPf: number;
   strategyActions: StrategyActions;
+  strategyComparisons: {
+    strategy: (typeof STRATEGY_TYPES)[number];
+    actions: number;
+    replay: ReplaySummary;
+  }[];
   indicationSummaries?: Partial<Record<Indication, IndicationSummary>>;
   unavailable: string[];
   preNet: number;
@@ -1245,6 +1374,8 @@ export type SessionReport = {
   greenBookPre: number;
   greenBookLive: number;
   bookNames: string[];
+  setEvaluations: SetEvaluation[];
+  coordinationSummaries: CoordinationSummary[];
   selected: {
     name: string;
     symbol: string;
@@ -1252,6 +1383,51 @@ export type SessionReport = {
     pre: ReplaySummary;
     replay: ReplaySummary;
   }[];
+};
+
+export type SetWindowStats = {
+  window: number;
+  samples: number;
+  wins: number;
+  grossProfit: number;
+  grossLoss: number;
+  net: number;
+  pf: number;
+};
+
+export type SetEvaluation = {
+  symbol: string;
+  key: string;
+  preStart: number;
+  replayStart: number;
+  replayEnd: number;
+  indication: Indication;
+  range: "short" | "wide";
+  tpAtr: number;
+  slOfTp: number;
+  coordination?: Coordination;
+  liveFloor: boolean;
+  status: "qualified" | "rejected" | "calibration-excluded";
+  reason: CellGateReason | "calibration-excluded";
+  gate: CellGateResult | null;
+  pre: ReplaySummary;
+  lastN: SetWindowStats;
+  last12: SetWindowStats;
+  holdout: ReplaySummary | null;
+};
+
+export type CoordinationSummary = {
+  coordination: Coordination;
+  evaluatedSets: number;
+  qualifiedSets: number;
+  holdoutCloses: number;
+  positiveSets: number;
+  positiveSetPct: number;
+  pooledPf: number;
+  overlappingNet: number;
+  meanSetNet: number;
+  meanSetDrawdown: number;
+  maxSetDrawdown: number;
 };
 
 export type ReplaySize = "base" | "block" | "axis" | "both";
@@ -1279,6 +1455,7 @@ export type ReplayOpts = {
   strategies?: StrategySettings;
   trailing?: boolean;
   selectedOnly?: boolean;
+  includeSetEvaluations?: boolean;
   reselectHours?: number;
   independentIndications?: boolean;
 };
@@ -1334,6 +1511,69 @@ export function summarizeReplay(rows: HourPoint[]): ReplaySummary {
     pf: profitFactor(grossProfit, grossLoss),
     drawdown,
   };
+}
+
+function setWindowStats(values: readonly number[], window: number): SetWindowStats {
+  const pnls = values.slice(-window);
+  let wins = 0;
+  let grossProfit = 0;
+  let grossLoss = 0;
+  let net = 0;
+  for (const pnl of pnls) {
+    net += pnl;
+    if (pnl > 0) {
+      wins += 1;
+      grossProfit += pnl;
+    } else if (pnl < 0) grossLoss -= pnl;
+  }
+  return {
+    window,
+    samples: pnls.length,
+    wins,
+    grossProfit,
+    grossLoss,
+    net,
+    pf: profitFactor(grossProfit, grossLoss),
+  };
+}
+
+function summarizeCoordinations(rows: readonly SetEvaluation[]): CoordinationSummary[] {
+  return COORDINATIONS.map((coordination) => {
+    const evaluated = rows.filter(
+      (item) => item.coordination === coordination && item.status !== "calibration-excluded",
+    );
+    const qualified = evaluated.filter((item) => item.status === "qualified" && item.holdout);
+    let grossProfit = 0;
+    let grossLoss = 0;
+    let overlappingNet = 0;
+    let holdoutCloses = 0;
+    let positiveSets = 0;
+    let maxSetDrawdown = 0;
+    for (const item of qualified) {
+      const result = item.holdout!;
+      grossProfit += result.grossProfit;
+      grossLoss += result.grossLoss;
+      overlappingNet += result.net;
+      holdoutCloses += result.samples;
+      positiveSets += Number(result.net > 0);
+      maxSetDrawdown = Math.max(maxSetDrawdown, result.drawdown);
+    }
+    return {
+      coordination,
+      evaluatedSets: evaluated.length,
+      qualifiedSets: qualified.length,
+      holdoutCloses,
+      positiveSets,
+      positiveSetPct: qualified.length ? (positiveSets * 100) / qualified.length : 0,
+      pooledPf: profitFactor(grossProfit, grossLoss),
+      overlappingNet,
+      meanSetNet: qualified.length ? overlappingNet / qualified.length : 0,
+      meanSetDrawdown: qualified.length
+        ? qualified.reduce((sum, item) => sum + item.holdout!.drawdown, 0) / qualified.length
+        : 0,
+      maxSetDrawdown,
+    };
+  });
 }
 
 function addHours(dst: HourAcc[], src: readonly HourAcc[], scale = 1) {
@@ -1398,8 +1638,9 @@ function replayGate(
   rows: readonly Pick<HourAcc, "trades" | "realized">[],
   floors: Floors,
   settings: StrategySettings,
+  interval: CandleInterval,
 ): ReplayGate {
-  const cell = blankCell(symbol, config);
+  const cell = blankCell(symbol, config, interval);
   for (const row of rows) if (row.trades) pushPnl(cell, row.realized);
   gateCell(cell, floors, settings);
   return { cell, floors, settings };
@@ -1422,6 +1663,7 @@ function replayWindow(
   interval: CandleInterval,
   gate?: ReplayGate,
   gateAtBar?: boolean[],
+  settleAtEnd = true,
 ) {
   let leg: OpenLeg | null = null;
   let priorMark = 0;
@@ -1442,9 +1684,14 @@ function replayWindow(
       row.openLegs =
         0;
     const side = signals[i - 1];
-    if (!leg && offset > 0 && side) {
-      const dist = targetDistance(tpAtr, atr[i - 1] ?? 0, bar.o, cost,
-        CANDLE_INTERVALS[interval] <= 15 * 60_000 ? trailRules?.microTargetCosts : 0);
+    if (!leg && offset > 0 && side && (gate?.cell.validExec ?? true)) {
+      const dist = targetDistance(
+        tpAtr,
+        atr[i - 1] ?? 0,
+        bar.o,
+        cost,
+        CANDLE_INTERVALS[interval] <= 15 * 60_000 ? trailRules?.microTargetCosts : 0,
+      );
       const stopDistance = dist * slOfTp;
       const planned = throttle ? notional * sizeAfterLosses(earlierPnl, priorPnl) : notional;
       const tp = bar.o + side * dist;
@@ -1464,11 +1711,12 @@ function replayWindow(
       }
     }
     if (leg) {
-      const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000 && trailRules
-        ? Math.ceil(trailRules.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
-        : MAX_HOLD;
+      const maxHold =
+        CANDLE_INTERVALS[interval] <= 15 * 60_000 && trailRules
+          ? Math.ceil((trailRules.microHoldMinutes * 60_000) / CANDLE_INTERVALS[interval])
+          : MAX_HOLD;
       const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, maxHold);
-      if (hit || offset === slots.length - 1) {
+      if (hit || (settleAtEnd && offset === slots.length - 1)) {
         const pnl = closePnl(leg.side, leg.entry, hit?.exit ?? bar.c, leg.qty, cost);
         earlierPnl = priorPnl;
         priorPnl = pnl;
@@ -1493,7 +1741,8 @@ function replayWindow(
         advanceProtection(leg, bar, coordination, cost, trailRules);
       }
     }
-    const mark = leg && leg.active !== false ? closePnl(leg.side, leg.entry, bar.c, leg.qty, cost) : 0;
+    const mark =
+      leg && leg.active !== false ? closePnl(leg.side, leg.entry, bar.c, leg.qty, cost) : 0;
     row.mtm = mark - priorMark;
     row.openLegs = Number(Boolean(leg));
     priorMark = mark;
@@ -1591,8 +1840,13 @@ function managedHoldout(
         const adjustment = adjustPosition(state.leg, bar.o, cost, strategy.block, strategy.dca);
         if (adjustment) actions[adjustment]++;
       } else if (offset > 0 && side && (input.gateAtBar?.[offset] ?? true)) {
-        const distance = targetDistance(config.tpAtr, atr[i - 1] ?? 0, bar.o, cost,
-          CANDLE_INTERVALS[interval] <= 15 * 60_000 ? strategy.microTargetCosts : 0);
+        const distance = targetDistance(
+          config.tpAtr,
+          atr[i - 1] ?? 0,
+          bar.o,
+          cost,
+          CANDLE_INTERVALS[interval] <= 15 * 60_000 ? strategy.microTargetCosts : 0,
+        );
         const tp = bar.o + side * distance;
         const sl = bar.o - side * distance * config.slOfTp;
         if (tp > 0 && sl > 0) {
@@ -1610,9 +1864,10 @@ function managedHoldout(
       }
       const leg = state.leg;
       if (leg) {
-        const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000
-          ? Math.ceil(strategy.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
-          : MAX_HOLD;
+        const maxHold =
+          CANDLE_INTERVALS[interval] <= 15 * 60_000
+            ? Math.ceil((strategy.microHoldMinutes * 60_000) / CANDLE_INTERVALS[interval])
+            : MAX_HOLD;
         const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, maxHold);
         if (hit || offset === hours - 1) {
           const pnl = closePnl(leg.side, leg.entry, hit?.exit ?? bar.c, leg.qty, cost);
@@ -1667,16 +1922,27 @@ export function simulateSessions(
     throw new Error(
       "Replay windows must align with the candle interval and span at most 336 hours.",
     );
-  const reselectHours = opts?.reselectHours ??
+  const reselectHours =
+    opts?.reselectHours ??
     (opts?.profile === "coordinated"
       ? (opts?.strategies ?? defaultForInterval(interval)).microReselectHours
       : 0);
   if (reselectHours !== 0) {
-    if (!Number.isInteger(reselectHours) || reselectHours < 1 || reselectHours > 336 ||
-        (reselectHours * REPLAY_HOUR) % step !== 0)
+    if (
+      !Number.isInteger(reselectHours) ||
+      reselectHours < 1 ||
+      reselectHours > 336 ||
+      (reselectHours * REPLAY_HOUR) % step !== 0
+    )
       throw new Error("Reselection must be an aligned positive number of hours.");
     if (hours > reselectHours)
-      return simulateReselected(books, equity, floors, { ...opts, interval, hours, preHours, reselectHours });
+      return simulateReselected(books, equity, floors, {
+        ...opts,
+        interval,
+        hours,
+        preHours,
+        reselectHours,
+      });
   }
   const profile = opts?.profile ?? "filtered";
   const baseline = profile === "baseline";
@@ -1726,9 +1992,7 @@ export function simulateSessions(
   if (opts?.independentIndications && strategies)
     throw new Error("Independent indication studies require strategy overlays to be disabled.");
   const qualification = preferences;
-  const minSamples = qualification?.autoPf ? qualification.autoPfSamples : LASTN.minSamples;
   const recentGate = qualification?.autoPf && qualification.autoPfRecent;
-  const minPf = Math.max(floors.base, floors.short);
   const strategyActions = newStrategyActions();
   const managed: ManagedReplayInput[] = [];
   const present = new Set(aligned.map((b) => b.symbol));
@@ -1757,6 +2021,8 @@ export function simulateSessions(
         }) / notional
       : 1;
   const selected: SessionReport["selected"] = [];
+  const setEvaluations: SetEvaluation[] = [];
+  const strategyComparisons: SessionReport["strategyComparisons"] = [];
   let proven = 0;
   let disabledConfigs = 0;
   let rejectedPf = 0;
@@ -1769,14 +2035,17 @@ export function simulateSessions(
     const bestLive = clock(replayFrom);
     let bestNet = 0;
     let bestGreen = -1;
-    let selectedFloor = minPf;
+    let selectedFloor = floors.short;
     let winner: (typeof COORDINATED_CONFIGS)[number] | undefined;
-    const winners = new Map<Indication, {
-      config: (typeof COORDINATED_CONFIGS)[number];
-      green: number;
-      net: number;
-      pre: Pick<HourAcc, "trades" | "realized">[];
-    }>();
+    const winners = new Map<
+      Indication,
+      {
+        config: (typeof COORDINATED_CONFIGS)[number];
+        green: number;
+        net: number;
+        pre: Pick<HourAcc, "trades" | "realized">[];
+      }
+    >();
     let name = "";
     const signalsByIndication = new Map(
       [...indications].map((indication) => [
@@ -1787,6 +2056,27 @@ export function simulateSessions(
     for (const config of configs) {
       if (excluded.has(`${symbol}|${config.key}`)) {
         disabledConfigs++;
+        if (opts?.includeSetEvaluations)
+          setEvaluations.push({
+            symbol,
+            key: config.key,
+            preStart: start + WARMUP * step,
+            replayStart: start + replayFrom * step,
+            replayEnd: end,
+            indication: config.indication,
+            range: config.range,
+            tpAtr: config.tpAtr,
+            slOfTp: config.slOfTp,
+            coordination: config.coordination,
+            liveFloor: config.liveFloor,
+            status: "calibration-excluded",
+            reason: "calibration-excluded",
+            gate: null,
+            pre: summarizeCandles([], step),
+            lastN: setWindowStats([], LASTN.valid),
+            last12: setWindowStats([], LASTN.disable),
+            holdout: null,
+          });
         continue;
       }
       const { indication, tpAtr, slOfTp } = config;
@@ -1806,23 +2096,44 @@ export function simulateSessions(
         coordinated,
         preferences,
         interval,
+        undefined,
+        undefined,
+        false,
       );
       const quality = rankPre(preWork, coordinated, recentGate);
-      const threshold = requiredPf(minPf, quality.n, qualification);
-      const followThrough =
-        !recentGate ||
-        quality.recentSamples < Math.max(3, Math.ceil(minSamples / 2)) ||
-        (quality.recentNet > 0 && quality.recentPf >= Math.max(minPf, 1));
-      const pass =
-        config.liveFloor &&
-        quality.n >= minSamples &&
-        quality.net > 0 &&
-        quality.pf >= threshold &&
-        followThrough;
+      const preCell = blankCell(symbol, config, interval);
+      for (const result of preWork)
+        for (let sample = 0; sample < result.trades; sample++)
+          pushPnl(preCell, result.realized / Math.max(1, result.trades));
+      const gate = gateCell(preCell, floors, qualification);
+      const pass = gate.qualified && !gate.disabled;
+      const setEvaluation: SetEvaluation | undefined = opts?.includeSetEvaluations
+        ? {
+            symbol,
+            key: config.key,
+            preStart: start + WARMUP * step,
+            replayStart: start + replayFrom * step,
+            replayEnd: end,
+            indication,
+            range: config.range,
+            tpAtr,
+            slOfTp,
+            coordination: config.coordination,
+            liveFloor: config.liveFloor,
+            status: pass ? "qualified" : "rejected",
+            reason: gate.reason,
+            gate,
+            pre: summarizeCandles(preWork, step),
+            lastN: setWindowStats(preCell.lastN, LASTN.valid),
+            last12: setWindowStats(preCell.lastN, LASTN.disable),
+            holdout: null,
+          }
+        : undefined;
+      if (setEvaluation) setEvaluations.push(setEvaluation);
       addHours(preAcc, preWork);
       if (config.liveFloor && !pass) rejectedPf++;
-      if (!pass && !baseline) continue;
-      if (!selectedOnly) {
+      if (!pass) continue;
+      if (!selectedOnly || opts?.includeSetEvaluations) {
         replayWindow(
           bars,
           series.atr,
@@ -1838,23 +2149,33 @@ export function simulateSessions(
           coordinated,
           preferences,
           interval,
-          onlineGate && preferences ? replayGate(symbol, config, preWork, floors, preferences) : undefined,
+          onlineGate && preferences
+            ? replayGate(symbol, config, preWork, floors, preferences, interval)
+            : undefined,
         );
-        addHours(liveAcc, liveWork);
+        if (setEvaluation) setEvaluation.holdout = summarizeCandles(liveWork, step);
+        if (!selectedOnly) addHours(liveAcc, liveWork);
       }
-      if (!pass) continue;
       proven++;
       if (indicationBooks) {
         const prior = winners.get(indication);
         let better = !prior;
         if (prior)
-          better = coordinated && quality.green !== prior.green
-            ? quality.green > prior.green
-            : quality.net > prior.net;
-        if (better) winners.set(indication, {
-          config, green: quality.green, net: quality.net,
-          pre: onlineGate ? preWork.filter((row) => row.trades).map(({ trades, realized }) => ({ trades, realized })) : [],
-        });
+          better =
+            coordinated && quality.green !== prior.green
+              ? quality.green > prior.green
+              : quality.net > prior.net;
+        if (better)
+          winners.set(indication, {
+            config,
+            green: quality.green,
+            net: quality.net,
+            pre: onlineGate
+              ? preWork
+                  .filter((row) => row.trades)
+                  .map(({ trades, realized }) => ({ trades, realized }))
+              : [],
+          });
       }
       if (!selectedOnly) addHours(promotedAcc, liveWork);
       if (opts?.onQualified) {
@@ -1874,7 +2195,7 @@ export function simulateSessions(
       ) {
         bestNet = quality.net;
         bestGreen = quality.green;
-        selectedFloor = threshold;
+        selectedFloor = gate.requiredRecentPf;
         winner = config;
         name = `${symbol} ${indication} ${comboId(tpAtr, slOfTp)}${coordinated ? ` ${config.coordination}` : ""}`;
         for (let i = 0; i < preLength; i++) Object.assign(bestPre[i]!, preWork[i]);
@@ -1884,13 +2205,26 @@ export function simulateSessions(
     }
     if (name) {
       let gateAtBar: boolean[] | undefined;
-      if (winner && (selectedOnly || (onlineGate && strategies))) {
+      if (winner && (selectedOnly || (onlineGate && (strategies || opts?.includeSetEvaluations)))) {
         gateAtBar = onlineGate ? [] : undefined;
         replayWindow(
-          bars, series.atr, signalsByIndication.get(winner.indication)!, replayFrom,
-          bestLive, notional, cost, winner.tpAtr, winner.slOfTp,
-          !baseline, winner.coordination, coordinated, preferences, interval,
-          onlineGate && preferences ? replayGate(symbol, winner, bestPre, floors, preferences) : undefined,
+          bars,
+          series.atr,
+          signalsByIndication.get(winner.indication)!,
+          replayFrom,
+          bestLive,
+          notional,
+          cost,
+          winner.tpAtr,
+          winner.slOfTp,
+          !baseline,
+          winner.coordination,
+          coordinated,
+          preferences,
+          interval,
+          onlineGate && preferences
+            ? replayGate(symbol, winner, bestPre, floors, preferences, interval)
+            : undefined,
           gateAtBar,
         );
         if (selectedOnly) {
@@ -1900,7 +2234,7 @@ export function simulateSessions(
       }
       addHours(bookPreAcc, bestPre, scale);
       const slot = selected.length;
-      if (strategies && winner) {
+      if ((strategies || (opts?.includeSetEvaluations && coordinated)) && winner) {
         managed.push({
           symbol,
           bars,
@@ -1925,17 +2259,30 @@ export function simulateSessions(
       for (const [indication, chosen] of winners) {
         const book = indicationBooks.get(indication)!;
         replayWindow(
-          bars, series.atr, signalsByIndication.get(indication)!, replayFrom, liveWork,
-          notional, cost, chosen.config.tpAtr, chosen.config.slOfTp,
-          !baseline, chosen.config.coordination, coordinated, preferences, interval,
-          onlineGate && preferences ? replayGate(symbol, chosen.config, chosen.pre, floors, preferences) : undefined,
+          bars,
+          series.atr,
+          signalsByIndication.get(indication)!,
+          replayFrom,
+          liveWork,
+          notional,
+          cost,
+          chosen.config.tpAtr,
+          chosen.config.slOfTp,
+          !baseline,
+          chosen.config.coordination,
+          coordinated,
+          preferences,
+          interval,
+          onlineGate && preferences
+            ? replayGate(symbol, chosen.config, chosen.pre, floors, preferences, interval)
+            : undefined,
         );
         addHours(book.rows, liveWork, scale);
         book.selected++;
       }
     }
   }
-  if (strategies && managed.length) {
+  if (managed.length && strategies) {
     const rows = managedHoldout(
       managed,
       replayFrom,
@@ -1950,6 +2297,60 @@ export function simulateSessions(
       addHours(bookLiveAcc, tape, scale);
       selected[input.slot]!.replay = summarizeCandles(tape, step);
     }
+  } else if (managed.length && opts?.includeSetEvaluations && coordinated) {
+    for (const input of managed) {
+      const tape = clock(replayFrom);
+      replayWindow(
+        input.bars,
+        input.atr,
+        input.signals,
+        replayFrom,
+        tape,
+        notional,
+        input.cost,
+        input.config.tpAtr,
+        input.config.slOfTp,
+        true,
+        input.config.coordination,
+        true,
+        preferences,
+        interval,
+        onlineGate && preferences
+          ? replayGate(input.symbol, input.config, input.pre, floors, preferences, interval)
+          : undefined,
+      );
+      addHours(bookLiveAcc, tape, scale);
+      selected[input.slot]!.replay = summarizeCandles(tape, step);
+    }
+  }
+  if (opts?.includeSetEvaluations && coordinated && managed.length && preferences) {
+    for (const strategy of STRATEGY_TYPES) {
+      const variant = {
+        ...preferences,
+        axis: false,
+        block: false,
+        dca: false,
+        relate: false,
+        [strategy]: true,
+      };
+      const actions = newStrategyActions();
+      const rows = managedHoldout(
+        managed,
+        replayFrom,
+        replayLength,
+        notional,
+        variant,
+        actions,
+        interval,
+      );
+      const portfolio = clock(replayFrom);
+      for (const input of managed) addHours(portfolio, rows[input.slot]!, scale);
+      strategyComparisons.push({
+        strategy,
+        actions: actions[strategy],
+        replay: summarizeCandles(portfolio, step),
+      });
+    }
   }
   const pre = clockHours(preAcc, step);
   const live = clockHours(liveAcc, step);
@@ -1962,12 +2363,17 @@ export function simulateSessions(
   const d = summarizeReplay(bookPre);
   const e = summarizeReplay(bookLive);
   const indicationSummaries: SessionReport["indicationSummaries"] = indicationBooks
-    ? Object.fromEntries([...indicationBooks].map(([name, book]) => [name, {
-        ...summarizeCandles(book.rows, step),
-        selected: book.selected,
-        bookLive: clockHours(book.rows, step),
-        equity: candleEquity(book.rows),
-      }]))
+    ? Object.fromEntries(
+        [...indicationBooks].map(([name, book]) => [
+          name,
+          {
+            ...summarizeCandles(book.rows, step),
+            selected: book.selected,
+            bookLive: clockHours(book.rows, step),
+            equity: candleEquity(book.rows),
+          },
+        ]),
+      )
     : undefined;
   return {
     ready: aligned.length > 0,
@@ -1987,6 +2393,7 @@ export function simulateSessions(
     disabledConfigs,
     rejectedPf,
     strategyActions,
+    strategyComparisons,
     indicationSummaries,
     unavailable,
     preNet: a.net,
@@ -2011,6 +2418,10 @@ export function simulateSessions(
     greenBookPre: d.green,
     greenBookLive: e.green,
     bookNames: selected.map((r) => r.name),
+    setEvaluations,
+    coordinationSummaries: opts?.includeSetEvaluations
+      ? summarizeCoordinations(setEvaluations)
+      : [],
     selected,
   };
 }
@@ -2028,16 +2439,17 @@ function simulateReselected(
   const reports: SessionReport[] = [];
   for (let start = end - opts.hours * REPLAY_HOUR; start < end; start += duration) {
     const until = Math.min(end, start + duration);
-    reports.push(simulateSessions(books, equity, floors, {
-      ...opts,
-      end: until,
-      hours: (until - start) / REPLAY_HOUR,
-      reselectHours: 0,
-    }));
+    reports.push(
+      simulateSessions(books, equity, floors, {
+        ...opts,
+        end: until,
+        hours: (until - start) / REPLAY_HOUR,
+        reselectHours: 0,
+      }),
+    );
   }
   const first = reports[0]!;
-  const joined = (select: (report: SessionReport) => HourPoint[]) =>
-    reports.flatMap(select);
+  const joined = (select: (report: SessionReport) => HourPoint[]) => reports.flatMap(select);
   const live = joined((report) => report.live);
   const promoted = joined((report) => report.promoted);
   const bookLive = joined((report) => report.bookLive);
@@ -2067,33 +2479,42 @@ function simulateReselected(
   const sum = (key: "proven" | "evaluatedConfigs" | "disabledConfigs" | "rejectedPf") =>
     reports.reduce((total, report) => total + report[key], 0);
   const indicationSummaries: SessionReport["indicationSummaries"] = opts.independentIndications
-    ? Object.fromEntries([...new Set(reports.flatMap((report) =>
-        Object.keys(report.indicationSummaries ?? {}) as Indication[],
-      ))].map((indication) => {
-        const parts = reports.flatMap((report) => {
-          const part = report.indicationSummaries?.[indication];
-          return part ? [part] : [];
-        });
-        const rows = parts.flatMap((part) => part.bookLive);
-        let net = 0;
-        let top = 0;
-        let bottom = 0;
-        let maxDrawdown = 0;
-        for (const part of parts) {
-          const path = part.equity;
-          maxDrawdown = Math.max(maxDrawdown, path.drawdown, top - (net + path.trough));
-          top = Math.max(top, net + path.peak);
-          bottom = Math.min(bottom, net + path.trough);
-          net += path.net;
-        }
-        return [indication, {
-          ...summarizeReplay(rows),
-          drawdown: maxDrawdown,
-          selected: parts.reduce((total, part) => total + part.selected, 0),
-          bookLive: rows,
-          equity: { net, peak: top, trough: bottom, drawdown: maxDrawdown },
-        }];
-      }))
+    ? Object.fromEntries(
+        [
+          ...new Set(
+            reports.flatMap(
+              (report) => Object.keys(report.indicationSummaries ?? {}) as Indication[],
+            ),
+          ),
+        ].map((indication) => {
+          const parts = reports.flatMap((report) => {
+            const part = report.indicationSummaries?.[indication];
+            return part ? [part] : [];
+          });
+          const rows = parts.flatMap((part) => part.bookLive);
+          let net = 0;
+          let top = 0;
+          let bottom = 0;
+          let maxDrawdown = 0;
+          for (const part of parts) {
+            const path = part.equity;
+            maxDrawdown = Math.max(maxDrawdown, path.drawdown, top - (net + path.trough));
+            top = Math.max(top, net + path.peak);
+            bottom = Math.min(bottom, net + path.trough);
+            net += path.net;
+          }
+          return [
+            indication,
+            {
+              ...summarizeReplay(rows),
+              drawdown: maxDrawdown,
+              selected: parts.reduce((total, part) => total + part.selected, 0),
+              bookLive: rows,
+              equity: { net, peak: top, trough: bottom, drawdown: maxDrawdown },
+            },
+          ];
+        }),
+      )
     : undefined;
   return {
     ...first,
@@ -2107,6 +2528,7 @@ function simulateReselected(
     disabledConfigs: sum("disabledConfigs"),
     rejectedPf: sum("rejectedPf"),
     strategyActions: totals,
+    strategyComparisons: reports.flatMap((report) => report.strategyComparisons),
     indicationSummaries,
     live,
     promoted,
@@ -2124,6 +2546,10 @@ function simulateReselected(
     bookEquityLive: { net: position, peak, trough, drawdown },
     greenBookLive: d.green,
     bookNames: selected.map((row) => row.name),
+    setEvaluations: reports.flatMap((report) => report.setEvaluations),
+    coordinationSummaries: opts.includeSetEvaluations
+      ? summarizeCoordinations(reports.flatMap((report) => report.setEvaluations))
+      : [],
     selected,
   };
 }

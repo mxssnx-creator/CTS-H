@@ -18,7 +18,7 @@ export const STRATEGY_LIMITS = {
   volumeFactor: [0.1, 10, 0.1],
   minimumPf: [1, 4, 0.05],
   autoPfPenalty: [0, 2, 0.05],
-  autoPfSamples: [4, 15, 1],
+  autoPfSamples: [16, 40, 1],
   microTargetCosts: [0, 5, 0.1],
   microHoldMinutes: [10, 480, 5],
   microReselectHours: [0, 168, 1],
@@ -68,7 +68,7 @@ export const DEFAULT_STRATEGIES: StrategySettings = {
   autoPf: true,
   autoPfRecent: true,
   autoPfPenalty: 0.15,
-  autoPfSamples: 4,
+  autoPfSamples: 16,
   microTargetCosts: 1.5,
   microHoldMinutes: 120,
   microReselectHours: 0,
@@ -117,8 +117,12 @@ export function defaultForInterval(interval: CandleInterval): StrategySettings {
     };
   }
   if (interval === "1m" || interval === "5m")
-    return { ...DEFAULT_STRATEGIES, interval, marketCount: interval === "1m" ? 32 : 60,
-      enabledIndications: [] };
+    return {
+      ...DEFAULT_STRATEGIES,
+      interval,
+      marketCount: interval === "1m" ? 32 : 60,
+      enabledIndications: [],
+    };
   return { ...DEFAULT_STRATEGIES, interval };
 }
 
