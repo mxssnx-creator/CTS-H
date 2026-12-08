@@ -1,0 +1,4169 @@
+[
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 9,
+        "net": 0.005018062499996395,
+        "pf": 1.104828938819117,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 8,
+        "net": -0.001592827500003495,
+        "pf": 0.9667253214667229,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 8,
+        "net": -0.001592827500003495,
+        "pf": 0.9667253214667229,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.008203717500003288,
+        "pf": 0.8286217041143307,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.013156440000001927,
+        "pf": 0.7509277423062605,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.013156440000001927,
+        "pf": 0.7509277423062605,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.00_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 2,
+        "net": -0.013620726575546409,
+        "pf": 0.6969771813302822,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.014814607500003261,
+        "pf": 0.6905180867619348,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.014814607500003261,
+        "pf": 0.6905180867619348,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.60_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 12,
+        "net": -0.01675974648130718,
+        "pf": 0.9229436217973,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.018109162500003197,
+        "pf": 0.6865544190535797,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.0197673300000019,
+        "pf": 0.6257731185885437,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.20_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.02409319165631066,
+        "pf": 0.5183414206897916,
+        "symbols": [
+          "IMX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.02472005250000317,
+        "pf": 0.5721286825446436,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl0.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.025618032200968494,
+        "pf": 0.0,
+        "symbols": [
+          "MANA-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 2,
+        "net": -0.025957043699947016,
+        "pf": 0.574815380702463,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.026378220000001236,
+        "pf": 0.500618494870839,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.026378220000001236,
+        "pf": 0.500618494870839,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl0.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.027392036801105187,
+        "pf": 0.0,
+        "symbols": [
+          "MANA-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.028041832500000058,
+        "pf": 0.0,
+        "symbols": [
+          "DYDX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.029672775000001803,
+        "pf": 0.5269554009442946,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.48_sl1.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.02970544500000049,
+        "pf": 0.3073016263885103,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.50_sl1.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.02970544500000049,
+        "pf": 0.3073016263885103,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.52_sl1.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.02970544500000049,
+        "pf": 0.3073016263885103,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.55_sl1.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.02970544500000049,
+        "pf": 0.3073016263885103,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.58_sl1.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.02970544500000049,
+        "pf": 0.3073016263885103,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.60_sl1.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.02970544500000049,
+        "pf": 0.3073016263885103,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.031330942500002505,
+        "pf": 0.45770294603571854,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.031330942500002505,
+        "pf": 0.45770294603571854,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.012152909772267476,
+        "pf": 0.8817193944655389,
+        "symbols": [
+          "BSV-USDT",
+          "ENS-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.03242937739750239,
+        "pf": 0.4579737435285747,
+        "symbols": [
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.20_sl0.75",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.0335002619243207,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl0.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.0335002619243207,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 3,
+        "net": -0.0349498968965149,
+        "pf": 0.5127362804570319,
+        "symbols": [
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 3,
+        "net": -0.0357874096170203,
+        "pf": 0.47033935627460993,
+        "symbols": [
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.03628366500000114,
+        "pf": 0.42156432075543904,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.037941832500002985,
+        "pf": 0.3432772095267737,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.037941832500002985,
+        "pf": 0.3432772095267737,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.03883879728942242,
+        "pf": 0.2718745792959559,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.03301088999999774,
+        "pf": 0.37453574599525685,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.60_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 6,
+        "net": -0.03994327321191736,
+        "pf": 0.6631083069165165,
+        "symbols": [
+          "SAND-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl0.75",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.03448805520165894,
+        "pf": 0.0,
+        "symbols": [
+          "MANA-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.04026701589909427,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.04049983870709291,
+        "pf": 0.0,
+        "symbols": [
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.48_sl1.75",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04124183250000005,
+        "pf": 0.13775831408715397,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.50_sl1.75",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04124183250000005,
+        "pf": 0.13775831408715397,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.52_sl1.75",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04124183250000005,
+        "pf": 0.13775831408715397,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.55_sl1.75",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04124183250000005,
+        "pf": 0.13775831408715397,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.58_sl1.75",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04124183250000005,
+        "pf": 0.13775831408715397,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.60_sl1.75",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04124183250000005,
+        "pf": 0.13775831408715397,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.041607191624124254,
+        "pf": 0.0,
+        "symbols": [
+          "MASK-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.016520525272871664,
+        "pf": 0.6579586707197174,
+        "symbols": [
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.00_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04275623202295199,
+        "pf": 0.3729057512681343,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04289455500000162,
+        "pf": 0.31617324056656526,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04289455500000162,
+        "pf": 0.31617324056656526,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.48_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04290544500000006,
+        "pf": 0.315405373385825,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.50_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04290544500000006,
+        "pf": 0.315405373385825,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.52_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04290544500000006,
+        "pf": 0.315405373385825,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.55_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04290544500000006,
+        "pf": 0.315405373385825,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.58_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04290544500000006,
+        "pf": 0.315405373385825,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.60_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.04290544500000006,
+        "pf": 0.315405373385825,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.20_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 3,
+        "net": -0.04351965808394018,
+        "pf": 0.4803883226779993,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.04385639812182256,
+        "pf": 0.24849905940055436,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.037958167499999446,
+        "pf": 0.3424367195796134,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl0.75",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.04663976998762622,
+        "pf": 0.0,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.043650392886479844,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl0.75",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.039666723712908344,
+        "pf": 0.0,
+        "symbols": [
+          "ENS-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.04703376987386784,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.047878279987169,
+        "pf": 0.0,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.044172934431263314,
+        "pf": 0.5266165874197806,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.049505445000000786,
+        "pf": 0.21078216037771239,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.049505445000000786,
+        "pf": 0.21078216037771239,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.55_sl1.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.04993624457599016,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.20_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.05035529998625195,
+        "pf": 0.0,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.011064871890655699,
+        "pf": 0.7843080065043619,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.05059609702036786,
+        "pf": 0.11522402983786793,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 14,
+        "net": -0.050714878722975226,
+        "pf": 0.7779389800814548,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.00_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.04291633500000078,
+        "pf": 0.0,
+        "symbols": [
+          "AAVE-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.05129940945573145,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.55_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.04112240329874063,
+        "pf": 0.34442495585066385,
+        "symbols": [
+          "AAVE-USDT",
+          "CRV-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.05143639528267391,
+        "pf": 0.17999887157970543,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.58_sl1.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.051940039734680754,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.052059471389877945,
+        "pf": 0.11680700393282951,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.52_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.05198289579982214,
+        "pf": 0.1712865378657867,
+        "symbols": [
+          "AAVE-USDT",
+          "CRV-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.05277225872180097,
+        "pf": 0.1587024817086876,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.60_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.05282178000000019,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 4,
+        "net": -0.05309089891898193,
+        "pf": 0.5691618129053989,
+        "symbols": [
+          "ENJ-USDT",
+          "IMX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.60_sl1.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.05327590317380648,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.053539825508524624,
+        "pf": 0.13061733206763324,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.50_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.052903831538292055,
+        "pf": 0.15660494245853082,
+        "symbols": [
+          "AAVE-USDT",
+          "CRV-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.053662834347884776,
+        "pf": 0.14450488846135667,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.00_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.053752533778044315,
+        "pf": 0.3211161887672676,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.48_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": 0.008902457723241101,
+        "pf": null,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.05455340997396994,
+        "pf": 0.13030729521400425,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.05502017962717335,
+        "pf": 0.1432926431760573,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.05573233547520884,
+        "pf": 0.0,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.056007082372937805,
+        "pf": 0.15117954131143355,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.05609424789791403,
+        "pf": 0.1051173743871623,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.60_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.05612053868603652,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 4,
+        "net": -0.056962457323304225,
+        "pf": 0.6199507027751997,
+        "symbols": [
+          "BAT-USDT",
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.05742276730874289,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.55_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.05777450249999987,
+        "pf": 0.0,
+        "symbols": [
+          "AAVE-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.58_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.05777450249999987,
+        "pf": 0.0,
+        "symbols": [
+          "AAVE-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.60_sl2.25",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.05777450249999987,
+        "pf": 0.0,
+        "symbols": [
+          "AAVE-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.057774502500000206,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.057777548302525475,
+        "pf": 0.10647784179069107,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl2.00",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 9,
+        "net": -0.059367330000002494,
+        "pf": 0.4380411830119839,
+        "symbols": [
+          "ALGO-USDT",
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.0595877914738252,
+        "pf": 0.11893687375364873,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.60_sl1.75",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.059955220369441786,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.06139803464512699,
+        "pf": 0.13034801563061096,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.06260486342599281,
+        "pf": 0.13743678699657927,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.049469890603279804,
+        "pf": 0.1430149111615886,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.06257112510747706,
+        "pf": 0.47380869193726105,
+        "symbols": [
+          "BSV-USDT",
+          "ENJ-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.06501100138460421,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.20_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.06580152666342415,
+        "pf": 0.0,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.60_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.06685067335754565,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.60_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 11,
+        "net": -0.06786488541982308,
+        "pf": 0.7172268430013966,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.057851540708451735,
+        "pf": 0.5763643938588289,
+        "symbols": [
+          "DYDX-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.06873527958327967,
+        "pf": 0.3495436068289093,
+        "symbols": [
+          "DYDX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.024749855947485667,
+        "pf": 0.6593203883277479,
+        "symbols": [
+          "BSV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.07537320166152506,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.20_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": 0.00030305943050023404,
+        "pf": 1.007061633536513,
+        "symbols": [
+          "AAVE-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.07851465502794605,
+        "pf": 0.33881946214967446,
+        "symbols": [
+          "CRV-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl0.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.08381667031546883,
+        "pf": 0.5664754861146604,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 5,
+        "net": -0.034813807510521405,
+        "pf": 0.7379792420001264,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.40_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 1,
+        "net": -0.08404915241139727,
+        "pf": 0.0,
+        "symbols": [
+          "IMX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.48_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.08578910999999967,
+        "pf": 0.18726787299762135,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.50_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.08578910999999967,
+        "pf": 0.18726787299762135,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.52_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.08578910999999967,
+        "pf": 0.18726787299762135,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.55_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.08578910999999967,
+        "pf": 0.18726787299762135,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.58_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.08578910999999967,
+        "pf": 0.18726787299762135,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.60_sl2.00",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.08578910999999967,
+        "pf": 0.18726787299762135,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.40_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 12,
+        "net": 0.01948673577304605,
+        "pf": 1.1205059557750208,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.0870321570491672,
+        "pf": 0.0,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.20_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.08998859804489359,
+        "pf": 0.26921081792079554,
+        "symbols": [
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.07483913040201834,
+        "pf": 0.372691755227182,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 12,
+        "net": 0.008032254440402425,
+        "pf": 1.0345250121147322,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.09230588255268005,
+        "pf": 0.0,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl0.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 2,
+        "net": -0.09348462788680813,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT",
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.48_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.0956836649999975,
+        "pf": 0.17121835978980884,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.50_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.0956836649999975,
+        "pf": 0.17121835978980884,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.52_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.0956836649999975,
+        "pf": 0.17121835978980884,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.55_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.0956836649999975,
+        "pf": 0.17121835978980884,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.58_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.0956836649999975,
+        "pf": 0.17121835978980884,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp0.60_sl2.25",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.0956836649999975,
+        "pf": 0.17121835978980884,
+        "symbols": [
+          "BSV-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.40_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.09570500729525103,
+        "pf": 0.24922742692226957,
+        "symbols": [
+          "BSV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.40_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.03361768521138196,
+        "pf": 0.5491701086058296,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.09604696356245414,
+        "pf": 0.0,
+        "symbols": [
+          "IMX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.04563021879458823,
+        "pf": 0.44307879311841025,
+        "symbols": [
+          "THETA-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.0960481462328286,
+        "pf": 0.0,
+        "symbols": [
+          "IMX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl0.75",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 2,
+        "net": -0.09683885928114806,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT",
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl0.75",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 3,
+        "net": -0.10172627765234073,
+        "pf": 0.2845441808698961,
+        "symbols": [
+          "BAT-USDT",
+          "IMX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.00_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.1037217188270714,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": 0.06638812856409439,
+        "pf": 2.256581739785841,
+        "symbols": [
+          "BSV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.10393815563980907,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.10495694894585855,
+        "pf": 0.4276454547573978,
+        "symbols": [
+          "BSV-USDT",
+          "ENJ-USDT",
+          "ENS-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.07148737655767974,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.60_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.036758328598625156,
+        "pf": 0.4139972141502371,
+        "symbols": [
+          "AAVE-USDT",
+          "CRV-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.10532629121746204,
+        "pf": 0.16044196744347142,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.11132896099866299,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": 0.04548805998663235,
+        "pf": null,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.11175131864708354,
+        "pf": 0.22294412516241013,
+        "symbols": [
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 12,
+        "net": 0.06312526570928573,
+        "pf": 1.2902313799356029,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.11255602885111551,
+        "pf": 0.22797987535793068,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp0.58_sl2.50",
+    "range": "short",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.03850395847867081,
+        "pf": 0.3861683108304163,
+        "symbols": [
+          "AAVE-USDT",
+          "CRV-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.11282775684354737,
+        "pf": 0.1006476307253614,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": 0.04223899367987721,
+        "pf": 1.3432274446699584,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 6,
+        "net": -0.11387608886769408,
+        "pf": 0.4291456182698227,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.20_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.11551499069904864,
+        "pf": 0.22298631233019264,
+        "symbols": [
+          "ADA-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.0027439442551496843,
+        "pf": 0.9514757102891094,
+        "symbols": [
+          "BSV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.11943586770708832,
+        "pf": 0.29150203314066664,
+        "symbols": [
+          "CRV-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.06860112538599436,
+        "pf": 0.5666636762763398,
+        "symbols": [
+          "THETA-USDT",
+          "ZEC-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.1200449214456244,
+        "pf": 0.0,
+        "symbols": [
+          "BAT-USDT",
+          "UNI-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.12321513440364448,
+        "pf": 0.4336617648528776,
+        "symbols": [
+          "ATOM-USDT",
+          "IMX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.016002043992657713,
+        "pf": 0.6630252234879235,
+        "symbols": [
+          "ATOM-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 12,
+        "net": 0.04097273913835753,
+        "pf": 1.2051613687128073,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.13385474781887166,
+        "pf": 0.0,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.13507449127522045,
+        "pf": 0.3787147288032253,
+        "symbols": [
+          "ATOM-USDT",
+          "SAND-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.08386282116584286,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.07355700752723911,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.13651427105937392,
+        "pf": 0.0,
+        "symbols": [
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.40_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 9,
+        "net": -0.1433358220821948,
+        "pf": 0.3000660984683934,
+        "symbols": [
+          "BAT-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 13,
+        "net": 0.012357763492440055,
+        "pf": 1.048287501006218,
+        "symbols": [
+          "ADA-USDT",
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.14690709194997692,
+        "pf": 0.1629292963131915,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.047766909771763386,
+        "pf": 0.4667085337376218,
+        "symbols": [
+          "THETA-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.1469799008479644,
+        "pf": 0.23484919097838602,
+        "symbols": [
+          "CTSI-USDT",
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.60_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      },
+      {
+        "n": 2,
+        "net": -0.14743375475200182,
+        "pf": 0.0,
+        "symbols": [
+          "ENJ-USDT",
+          "IMX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 14,
+        "net": -0.03583908496453475,
+        "pf": 0.8958663623475467,
+        "symbols": [
+          "CELR-USDT",
+          "CVC-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.1496255251615932,
+        "pf": 0.18176457417203098,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.15335887454810226,
+        "pf": 0.0,
+        "symbols": [
+          "ENS-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.07796375173075526,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 2,
+        "net": -0.15526953137845165,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.04870898953015395,
+        "pf": 0.0,
+        "symbols": [
+          "MASK-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.15582989629457725,
+        "pf": 0.19488612165976038,
+        "symbols": [
+          "CELR-USDT",
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.40_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.09656865247649325,
+        "pf": 0.23748127804171376,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 3,
+        "net": -0.15702587750951266,
+        "pf": 0.0,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 9,
+        "net": -0.15881669941972798,
+        "pf": 0.3316208742043905,
+        "symbols": [
+          "BAT-USDT",
+          "THETA-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.48_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.16104132895422357,
+        "pf": 0.1466723230541296,
+        "symbols": [
+          "AXS-USDT",
+          "FIL-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.0429054449999991,
+        "pf": 0.3154053733858332,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.40_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.16727541886600122,
+        "pf": 0.29783022127129477,
+        "symbols": [
+          "ATOM-USDT",
+          "GRT-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.1675772206353913,
+        "pf": 0.09463995472758593,
+        "symbols": [
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 12,
+        "net": 0.035729245406006555,
+        "pf": 1.1458956957929511,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.17059318286852035,
+        "pf": 0.0,
+        "symbols": [
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.1722950043148017,
+        "pf": 0.10219468126191929,
+        "symbols": [
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.07322841698901655,
+        "pf": 0.0,
+        "symbols": [
+          "ADA-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.40_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.1728562040057857,
+        "pf": 0.1552601817087809,
+        "symbols": [
+          "BSV-USDT",
+          "ENJ-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.07651352345245249,
+        "pf": 0.0,
+        "symbols": [
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.60_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.17320668743286152,
+        "pf": 0.16302280504643699,
+        "symbols": [
+          "ATOM-USDT",
+          "DYDX-USDT",
+          "LTC-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.10314756670849522,
+        "pf": 0.0,
+        "symbols": [
+          "CELR-USDT",
+          "LTC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.50_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.1737597287754611,
+        "pf": 0.1021424607239772,
+        "symbols": [
+          "AXS-USDT",
+          "FIL-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.80_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.174091149260873,
+        "pf": 0.1648812949185004,
+        "symbols": [
+          "DYDX-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.055209781861784706,
+        "pf": 0.0,
+        "symbols": [
+          "DYDX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.044763546249026544,
+        "pf": 0.0,
+        "symbols": [
+          "MASK-USDT"
+        ]
+      },
+      {
+        "n": 5,
+        "net": -0.17430364138138363,
+        "pf": 0.1742318471403878,
+        "symbols": [
+          "CELR-USDT",
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.52_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.1756629552151739,
+        "pf": 0.10250723561780793,
+        "symbols": [
+          "AXS-USDT",
+          "FIL-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl1.25",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.1310841245171402,
+        "pf": 0.24179393794203552,
+        "symbols": [
+          "THETA-USDT",
+          "ZEC-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.1757026768030767,
+        "pf": 0.0,
+        "symbols": [
+          "BAT-USDT",
+          "CVC-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.40_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 6,
+        "net": 0.09837134102547347,
+        "pf": 2.5083598991573437,
+        "symbols": [
+          "BSV-USDT",
+          "CRV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 7,
+        "net": -0.17762779174194634,
+        "pf": 0.30225491629501217,
+        "symbols": [
+          "CRV-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.55_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.17780308743912668,
+        "pf": 0.10663032211286147,
+        "symbols": [
+          "AXS-USDT",
+          "FIL-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 1,
+        "net": -0.0626727750000006,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.58_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.1799432196630815,
+        "pf": 0.1106189549173508,
+        "symbols": [
+          "AXS-USDT",
+          "FIL-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp0.60_sl2.50",
+    "range": "short",
+    "side": "long",
+    "folds": [
+      {
+        "n": 6,
+        "net": -0.18136997447904868,
+        "pf": 0.11320655983473961,
+        "symbols": [
+          "AXS-USDT",
+          "FIL-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.06084324363262576,
+        "pf": 0.5964878725303595,
+        "symbols": [
+          "ENS-USDT"
+        ]
+      },
+      {
+        "n": 4,
+        "net": -0.1876822118886676,
+        "pf": 0.1673461621028147,
+        "symbols": [
+          "AR-USDT",
+          "CELR-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.20_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 7,
+        "net": -0.19024726939421918,
+        "pf": 0.16030227805512012,
+        "symbols": [
+          "BSV-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.20285871840597786,
+        "pf": 0.10245641193674826,
+        "symbols": [
+          "ENS-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.059004808911751624,
+        "pf": 0.35100001029692696,
+        "symbols": [
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 9,
+        "net": -0.02039783885467064,
+        "pf": 0.9202777557420461,
+        "symbols": [
+          "ATOM-USDT",
+          "CELR-USDT",
+          "DYDX-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 8,
+        "net": -0.21225292796650516,
+        "pf": 0.34520993366920044,
+        "symbols": [
+          "ATOM-USDT",
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 8,
+        "net": -0.21429058854247468,
+        "pf": 0.3257944039318825,
+        "symbols": [
+          "ATOM-USDT",
+          "DYDX-USDT",
+          "FIL-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.04415914507281799,
+        "pf": 0.5236115855570326,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 8,
+        "net": -0.21594137765826787,
+        "pf": 0.3731072837906182,
+        "symbols": [
+          "DYDX-USDT",
+          "ENJ-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.13366585026219707,
+        "pf": 0.0,
+        "symbols": [
+          "ENJ-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl1.00",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.21704818461760528,
+        "pf": 0.09640407206294488,
+        "symbols": [
+          "CRV-USDT",
+          "ENS-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.03208751944248768,
+        "pf": 0.49862634030819325,
+        "symbols": [
+          "CELR-USDT",
+          "CRV-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp2.00_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 3,
+        "net": -0.22544971077846832,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 1,
+        "net": -0.052654432811283174,
+        "pf": 0.0,
+        "symbols": [
+          "MASK-USDT"
+        ]
+      },
+      {
+        "n": 5,
+        "net": -0.23021097589277267,
+        "pf": 0.15855182733521908,
+        "symbols": [
+          "AR-USDT",
+          "CELR-USDT",
+          "ENJ-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutConfirmed|tp1.20_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 4,
+        "net": -0.23396656924294368,
+        "pf": 0.0,
+        "symbols": [
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.80_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 10,
+        "net": -0.2531240478699109,
+        "pf": 0.2934081181149979,
+        "symbols": [
+          "FIL-USDT",
+          "SAND-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 5,
+        "net": -0.18592626337475468,
+        "pf": 0.27879817896437376,
+        "symbols": [
+          "ADA-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp1.80_sl1.50",
+    "range": "wide",
+    "side": "short",
+    "folds": [
+      {
+        "n": 11,
+        "net": -0.2787145912070561,
+        "pf": 0.3137906018112614,
+        "symbols": [
+          "BSV-USDT",
+          "DASH-USDT",
+          "ENJ-USDT",
+          "ENS-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 2,
+        "net": -0.05574432802057429,
+        "pf": 0.3295516587333825,
+        "symbols": [
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl0.75",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 9,
+        "net": -0.1798303024120314,
+        "pf": 0.4447909552438364,
+        "symbols": [
+          "ATOM-USDT",
+          "DYDX-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 7,
+        "net": -0.282449328627351,
+        "pf": 0.16396887834300913,
+        "symbols": [
+          "ATOM-USDT",
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseBreakoutActivity|tp2.00_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 5,
+        "net": -0.05563072770861377,
+        "pf": 0.6420370339024083,
+        "symbols": [
+          "ENS-USDT"
+        ]
+      },
+      {
+        "n": 5,
+        "net": -0.2884013070473157,
+        "pf": 0.12828825400106117,
+        "symbols": [
+          "AR-USDT",
+          "CELR-USDT",
+          "GRT-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl1.00",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 13,
+        "net": -0.3237045274180496,
+        "pf": 0.4007622131215352,
+        "symbols": [
+          "ATOM-USDT",
+          "AXS-USDT",
+          "CELR-USDT",
+          "DYDX-USDT",
+          "ENS-USDT",
+          "SAND-USDT",
+          "SNX-USDT"
+        ]
+      },
+      {
+        "n": 6,
+        "net": -0.19609389809700759,
+        "pf": 0.3333465794562448,
+        "symbols": [
+          "ATOM-USDT",
+          "CELR-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp1.40_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 8,
+        "net": -0.32629406598501365,
+        "pf": 0.09653066533727479,
+        "symbols": [
+          "GRT-USDT",
+          "SAND-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 0,
+        "net": 0.0,
+        "pf": null,
+        "symbols": []
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl1.25",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 19,
+        "net": -0.35778970239044633,
+        "pf": 0.433405826179451,
+        "symbols": [
+          "ATOM-USDT",
+          "DYDX-USDT",
+          "FIL-USDT",
+          "SAND-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 6,
+        "net": -0.24270348907602007,
+        "pf": 0.26194902354729266,
+        "symbols": [
+          "ADA-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "baseTrendEfficiency|tp2.00_sl1.50",
+    "range": "wide",
+    "side": "long",
+    "folds": [
+      {
+        "n": 19,
+        "net": -0.567289657198865,
+        "pf": 0.293856278072067,
+        "symbols": [
+          "ADA-USDT",
+          "ATOM-USDT",
+          "AXS-USDT",
+          "FIL-USDT",
+          "SAND-USDT",
+          "SNX-USDT",
+          "SUSHI-USDT"
+        ]
+      },
+      {
+        "n": 9,
+        "net": -0.2910873350504246,
+        "pf": 0.3472058180028306,
+        "symbols": [
+          "ADA-USDT",
+          "ATOM-USDT",
+          "SNX-USDT"
+        ]
+      }
+    ]
+  }
+]

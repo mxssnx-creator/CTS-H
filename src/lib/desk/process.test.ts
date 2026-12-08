@@ -213,3 +213,15 @@ test("post-Base replay emits fixed, directional closes without selecting one con
   assert.ok(new Set(rows.map(({ key }) => key)).size > 1);
   assert.ok(rows.every(({ key, side, samples }) => key.startsWith("break|") && side === 1 && samples > 0));
 });
+
+test("the opt-in multi-timeframe trend reads only closed minute frames", () => {
+  const hourBars = bars(400, 0.003);
+  const minuteBars = hourBars.map((bar, i) => ({ ...bar, t: i * 60_000, closed: true }));
+  const series = buildSeries(minuteBars);
+  assert.equal(signalAt("baseTrendEfficiency", minuteBars, series, 358), 0);
+  assert.equal(signalAt("baseTrendEfficiency", minuteBars, series, 359), 1);
+  assert.equal(signalAt("baseTrendEfficiency", minuteBars, series, 360), 0);
+  const prefix = minuteBars.slice(0, 360);
+  assert.equal(signalAt("baseTrendEfficiency", prefix, buildSeries(prefix), 359), 1);
+  assert.equal(signalAt("baseTrendEfficiency", hourBars, buildSeries(hourBars), 359), 0);
+});
