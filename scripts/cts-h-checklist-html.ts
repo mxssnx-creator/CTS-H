@@ -1,16 +1,32 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 // Renders docs/positive-pf-checklist.md and live numbers (diff vs main, forward ledger) as one HTML page.
 const md = readFileSync("docs/positive-pf-checklist.md", "utf8").split("\n");
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
 const stat = execFileSync("git", ["diff", "--shortstat", "origin/main", "HEAD"], { encoding: "utf8" }).trim();
 const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
-const ledger = readFileSync("reports/forward-axis/ledger.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l) as { periodEnd: number; net: number; closes: number; grossProfit: number; grossLoss: number });
-const post = ledger.filter((r) => r.periodEnd > Date.parse("2026-11-28T12:00:00Z"));
-const gp = post.reduce((a, r) => a + r.grossProfit, 0), gl = post.reduce((a, r) => a + r.grossLoss, 0);
-const net = post.reduce((a, r) => a + r.net, 0), closes = post.reduce((a, r) => a + r.closes, 0);
-const pf = gl > 0 ? gp / gl : 0;
+// A config's rule judges only the periods that end after the commit that adds its success-rule file (its own count).
+type Row = { periodEnd: number; net: number; closes: number; grossProfit: number; grossLoss: number; markets: number };
+const ruleCommit = (file: string) => Date.parse(execFileSync("git", ["log", "-1", "--format=%cI", "--", file], { encoding: "utf8" }).trim());
+function judgedStats(ledgerPath: string, ruleFile: string) {
+  const rows: Row[] = existsSync(ledgerPath)
+    ? readFileSync(ledgerPath, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Row)
+    : [];
+  const cut = ruleCommit(ruleFile);
+  const judged = rows.filter((r) => r.periodEnd > cut);
+  const gp = judged.reduce((a, r) => a + r.grossProfit, 0), gl = judged.reduce((a, r) => a + r.grossLoss, 0);
+  return {
+    rows: rows.length,
+    partial: rows.filter((r) => r.markets < 60).length,
+    judged: judged.length,
+    closes: judged.reduce((a, r) => a + r.closes, 0),
+    net: judged.reduce((a, r) => a + r.net, 0),
+    pf: gl > 0 ? gp / gl : 0,
+  };
+}
+const frozen = judgedStats("reports/forward-axis/ledger.jsonl", "reports/forward-axis/success-rule.json");
+const kn = judgedStats("reports/forward-kn-port/ledger.jsonl", "reports/forward-kn-port/success-rule.json");
 
 let body = "";
 let inList = false;
@@ -52,12 +68,15 @@ ${body}
 <h2>Live numbers</h2>
 <div class="cards">
   <div class="card"><b>${esc(stat || "none")}</b><span>diff vs main (HEAD ${commit})</span></div>
-  <div class="card"><b>${post.length}</b><span>forward periods since restart (need 84)</span></div>
-  <div class="card"><b>${closes}</b><span>forward closes</span></div>
-  <div class="card"><b>${net.toFixed(3)}</b><span>forward net, USDT</span></div>
-  <div class="card"><b>${pf.toFixed(3)}</b><span>forward PF (need ≥ 1.10)</span></div>
+  <div class="card"><b>${frozen.judged}</b><span>frozen config: periods judged by its rule (need 84)</span></div>
+  <div class="card"><b>${frozen.pf.toFixed(3)}</b><span>frozen PF over judged periods (need ≥ 1.10)</span></div>
+  <div class="card"><b>${frozen.net.toFixed(3)}</b><span>frozen net over judged periods, USDT</span></div>
+  <div class="card"><b>${frozen.rows}</b><span>frozen ledger rows, incl. backfill (${frozen.partial} partial)</span></div>
+  <div class="card"><b>${kn.judged}</b><span>kn-port config: periods judged by its rule (need 84)</span></div>
+  <div class="card"><b>${kn.pf.toFixed(3)}</b><span>kn-port PF over judged periods (need ≥ 1.10)</span></div>
+  <div class="card"><b>${kn.net.toFixed(3)}</b><span>kn-port net over judged periods, USDT</span></div>
 </div>
-<p class="note">Forward numbers are paper trades of the frozen config. The success rule is in reports/forward-axis/success-rule.json. The checklist markdown is docs/positive-pf-checklist.md.</p>
+<p class="note">Forward numbers are paper trades. Each config has its own rule and count: reports/forward-axis/success-rule.json (frozen) and reports/forward-kn-port/success-rule.json (kn-port). Rows that end before a rule's commit are not judged. The checklist markdown is docs/positive-pf-checklist.md.</p>
 </main></body></html>
 `;
 mkdirSync("reports/checklist", { recursive: true });
