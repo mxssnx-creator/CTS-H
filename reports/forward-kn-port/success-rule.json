@@ -1,0 +1,18 @@
+{
+  "rule": "Forward success for the kn-port x01 configuration (CTS-K-N Axis gate and Block recovery ported as opt-in models; separate from the frozen config)",
+  "configHash": "38a92a2e61ea1ed9c59ec9c7d3f0c8aaaf52b505e4aad8e2fedbf83e250158cc",
+  "frozenConfigHash": "f4b1ba8a4289155141f269218ba21fa45d90e909a9d72f7f3372a0a0aa3ee0f6",
+  "freezeFile": "reports/forward-kn-port/freeze.json",
+  "fixedBeforeNewPeriods": true,
+  "judgedOn": "4-hour periods whose periodEnd is after the commit that adds this file, in reports/forward-kn-port/ledger.jsonl order",
+  "periodsRequired": 84,
+  "passIf": { "pfAtLeast": 1.10, "netPositive": true },
+  "failIf": "any 20 consecutive closes with PF below 1.10 pause automatic entries, as in the frozen rule (src/lib/desk/forward-rules.ts)",
+  "notJudgedOn": [
+    "any period scored before this file's commit",
+    "the diagnostic 48h / 20-market window (reports/sim-count-2d-20, cached capture), which all five sim variants were run on, including kn, before this freeze. The kn variant was seen on that window and was not tuned on it, but it is not a clean test; it is not judged",
+    "backfilled periods (this runner starts at 2026-12-08T12:00:00Z and does not backfill)"
+  ],
+  "changes": "Lanes, last-N windows, ranges, floors and the Axis and Block parameters in freeze.json are NOT changed on this ledger. Any change starts a new rule and a new count from zero. The frozen config (reports/forward-axis) keeps its own count and is not affected by this file.",
+  "reportingRule": "Report the count of judged periods, PF and net for each period, and the three partial-capture rows in the frozen ledger are not part of this ledger."
+}
