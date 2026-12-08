@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
@@ -19,7 +19,20 @@ const SLIP_BPS = 1;
 const CONNECTION = "bingx-public" as const;
 const outDir = process.argv[2] ?? "reports/sim-2d-20";
 
-const settings = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: true, dca: true, relate: true });
+// Named variants of the same coordinated profile. "frozen" is the forward configuration, byte for byte.
+// "count" replaces the Block scale-in with CTS-K-N's Block counts (up to 6 counts, judged on each count's own record).
+// K-N defaults only, none tuned here: Axis gate prev 12 / last 4 / cont 1 / pause 4; Block recovery ratio 0.2, 3 steps,
+// stack 3, additive. Each variant changes one gate, except "kn", which runs both.
+const VARIANTS: Record<string, Parameters<typeof normalizeStrategies>[0]> = {
+  frozen: {},
+  count: { blockModel: "count", blockLevels: 6 },
+  axisGate: { axisModel: "gate", block: false },
+  blockRecovery: { axis: false, blockModel: "recovery", blockLevels: 3, blockRatio: 0.2, blockSteps: 3 },
+  kn: { axisModel: "gate", blockModel: "recovery", blockLevels: 3, blockRatio: 0.2, blockSteps: 3 },
+};
+const variant = process.env.SIM_VARIANT ?? "frozen";
+if (!(variant in VARIANTS)) throw new Error(`Unknown SIM_VARIANT ${variant}`);
+const settings = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: true, dca: true, relate: true, ...VARIANTS[variant] });
 const symbols = REPLAY_SYMBOLS.slice(0, SYMBOLS);
 // The replay needs exactly WARMUP + prehistory + trade bars inside its window, so the capture must hold at least that many.
 const history = REPLAY_WARMUP_BARS + PREHOURS + HOURS + 12;
@@ -29,7 +42,12 @@ const t0 = performance.now();
 const BACK = Number(process.env.SIM_BACK_HOURS ?? 0);
 const HOUR = 3_600_000;
 const endOverride = BACK > 0 ? Math.floor((Date.now() - 3_000) / HOUR) * HOUR - BACK * HOUR : undefined;
-const capture = await captureReplay(CONNECTION, symbols, endOverride, history, "1h");
+// SIM_CAPTURE caches the candles, so two variants can be compared on exactly the same window.
+const cachePath = process.env.SIM_CAPTURE;
+const capture = cachePath && existsSync(cachePath)
+  ? JSON.parse(readFileSync(cachePath, "utf8"))
+  : await captureReplay(CONNECTION, symbols, endOverride, history, "1h");
+if (cachePath && !existsSync(cachePath)) writeFileSync(cachePath, JSON.stringify(capture));
 const captureMs = performance.now() - t0;
 
 const t1 = performance.now();

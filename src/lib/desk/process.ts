@@ -1,5 +1,23 @@
 import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
 import {
+  AXIS_DEFAULT,
+  BLOCK_RECOVERY_SHARED_DEFAULT,
+  EntryGates,
+  type GateDecision,
+  type RecoveryParams,
+} from "./entry-gates.ts";
+import {
+  advanceLifecycle,
+  BLOCK_LOOKBACK_DEFAULT,
+  BLOCK_MIN_SAMPLES_DEFAULT,
+  BLOCK_PF_RATIO_DEFAULT,
+  BLOCK_STEPS_DEFAULT,
+  selectBlockCount,
+  windowPf,
+  type CountChoice,
+  type CountLifecycle,
+} from "./block-count.ts";
+import {
   EXTENDED_SL_OF_TP,
   EXTENDED_TP_ATR,
   INDICATIONS,
@@ -113,7 +131,36 @@ type OpenLeg = {
   favorable?: number;
   plan?: ScalePlan;
   active?: boolean;
+  // Block count the entry was opened at (0 or undefined: base volume). Only the count model sets it.
+  blockCount?: number;
+  // The entry gates' decision for this leg or shadow (entry-gates.ts). Undefined when no gate runs.
+  gate?: GateDecision;
 };
+
+// The Block count model for one entry: the highest count whose own record passes, judged against this configuration's
+// normal PF (its base-volume closes). Counts are read from their own tapes, so each configuration and direction scope
+// is independent.
+function chooseBlockCount(
+  strategy: StrategySettings,
+  baseCloses: readonly number[],
+  countCloses: (count: number) => readonly number[],
+  lifecycleOf: (count: number) => CountLifecycle | undefined,
+): CountChoice {
+  const lookback = strategy.blockLookback ?? BLOCK_LOOKBACK_DEFAULT;
+  return selectBlockCount({
+    maxCount: strategy.blockLevels,
+    ratio: strategy.blockRatio,
+    steps: strategy.blockSteps ?? BLOCK_STEPS_DEFAULT,
+    defaultPf: strategy.blockPf,
+    pfRatio: strategy.blockPfRatio ?? BLOCK_PF_RATIO_DEFAULT,
+    normalPf: windowPf(baseCloses, lookback).pf,
+    minSamples: strategy.blockMinSamples ?? BLOCK_MIN_SAMPLES_DEFAULT,
+    evidence: (count) => {
+      const own = windowPf(countCloses(count), lookback);
+      return { pf: own.pf, n: own.n, step: lifecycleOf(count)?.incrementStep ?? 1 };
+    },
+  });
+}
 
 export type LivePos = {
   id: string;
@@ -2036,7 +2083,7 @@ type ManagedReplayInput = {
   gateAtBar?: boolean[];
 };
 
-function managedHoldout(
+export function managedHoldout(
   inputs: ManagedReplayInput[],
   from: number,
   hours: number,
@@ -2046,12 +2093,40 @@ function managedHoldout(
   interval: CandleInterval,
 ) {
   const ledger = new RelationLedger();
+  // Block count model (see chooseBlockCount): the count sets the entry volume in place of scale-in rungs. Each count keeps
+  // its own tape and lifecycle per configuration and direction; base-volume closes form the normal PF the counts are judged against.
+  const countModel = strategy.block && strategy.blockModel === "count";
+  const lifecycle = new Map<string, CountLifecycle>();
+  // K-N's entry gates (entry-gates.ts). An entry the gates do not execute still runs as a shadow with the same exit, so
+  // the outcome stream they read is the configuration's whole stream, as in K-N's derivation.
+  const axisParams = strategy.axis && strategy.axisModel === "gate"
+    ? {
+        prev: strategy.axisPrev ?? AXIS_DEFAULT.prev,
+        last: strategy.axisLast ?? AXIS_DEFAULT.last,
+        cont: strategy.axisCont ?? AXIS_DEFAULT.cont,
+        pause: strategy.axisPause ?? AXIS_DEFAULT.pause,
+      }
+    : null;
+  const recoveryParams: RecoveryParams | null = strategy.block && strategy.blockModel === "recovery"
+    ? {
+        volumeRatio: strategy.blockRatio,
+        incrementSteps: strategy.blockSteps ?? BLOCK_STEPS_DEFAULT,
+        maxStack: strategy.blockLevels,
+        adjustMode: strategy.blockMode,
+        sharedRatio: BLOCK_RECOVERY_SHARED_DEFAULT,
+        activeSkipSteps: strategy.blockActiveSkip ?? 0,
+        holdWhileNegative: true,
+      }
+    : null;
+  const gated = axisParams !== null || recoveryParams !== null;
   const states = inputs.map((input) => ({
     input,
     exact: `${interval === "1h" ? "" : `${interval}|`}${input.symbol}|${input.config.key}`,
     rows: Array.from({ length: hours }, (_, i) => hourAccumulator(input.bars[from + i]!.t)),
     closed: input.pre.filter((row) => row.trades > 0).map((row) => row.realized),
     leg: null as OpenLeg | null,
+    shadow: null as OpenLeg | null,
+    gates: gated ? new EntryGates(axisParams, recoveryParams) : null,
     priorPnl: undefined as number | undefined,
     earlierPnl: undefined as number | undefined,
     priorMark: 0,
@@ -2060,6 +2135,7 @@ function managedHoldout(
   for (let offset = 0; offset < hours; offset++) {
     const i = from + offset;
     const settled: { exact: string; symbol: string; side: Side; pnl: number }[] = [];
+    const countSettled: { tape: string; count: number; pnl: number }[] = [];
     for (const state of states) {
       const { input, exact } = state;
       const { symbol, bars, signals, atr, config, cost } = input;
@@ -2069,22 +2145,44 @@ function managedHoldout(
       if (state.leg) {
         const adjustment = adjustPosition(state.leg, bar.o, cost, strategy.block, strategy.dca);
         if (adjustment) actions[adjustment]++;
-      } else if (offset > 0 && side && (input.gateAtBar?.[offset] ?? true)) {
+      } else if (!state.shadow && offset > 0 && side && (input.gateAtBar?.[offset] ?? true)) {
         const distance = targetDistance(config.tpAtr, atr[i - 1] ?? 0, bar.o, cost,
           CANDLE_INTERVALS[interval] <= 15 * 60_000 ? strategy.microTargetCosts : 0);
         const tp = bar.o + side * distance;
         const sl = bar.o - side * distance * config.slOfTp;
         if (tp > 0 && sl > 0) {
-          const funded = notional * sizeAfterLosses(state.earlierPnl, state.priorPnl);
-          const entry = managedEntry(
-            { notional: funded, entry: bar.o, stop: sl, target: tp, cost },
-            strategy,
-            state.closed,
-            ledger.recent(relationKey(strategy.relateScope, symbol, side, interval)),
-            actions,
-            ledger.recent(`${exact}|${side}`),
-          );
-          state.leg = { side, entry: bar.o, tp, sl, qty: entry.qty, hold: 0, plan: entry.plan };
+          const decision = state.gates?.decide() ?? null;
+          if (decision && !decision.execute) {
+            // Not executed: it runs as a shadow with the same exit, at unit size, so the gates read its outcome.
+            state.shadow = { side, entry: bar.o, tp, sl, qty: 1, hold: 0, gate: decision };
+          } else {
+            const tape = `${exact}|${side}`;
+            const funded = notional * sizeAfterLosses(state.earlierPnl, state.priorPnl) * (decision?.multiplier ?? 1);
+            let blockCount = 0;
+            let sizing = strategy;
+            let sized = funded;
+            if (countModel) {
+              const choice = chooseBlockCount(
+                strategy,
+                ledger.recent(`${tape}|base`),
+                (count) => ledger.recent(`${tape}|block${count}`),
+                (count) => lifecycle.get(`${tape}|${count}`),
+              );
+              sized *= choice.multiplier;
+              blockCount = choice.count;
+              sizing = { ...strategy, block: false };
+            }
+            const entry = managedEntry(
+              { notional: sized, entry: bar.o, stop: sl, target: tp, cost },
+              sizing,
+              state.closed,
+              ledger.recent(relationKey(strategy.relateScope, symbol, side, interval)),
+              actions,
+              ledger.recent(`${exact}|${side}`),
+            );
+            if (blockCount > 0 || (decision?.multiplier ?? 1) > 1) actions.block++;
+            state.leg = { side, entry: bar.o, tp, sl, qty: entry.qty, hold: 0, plan: entry.plan, blockCount, gate: decision ?? undefined };
+          }
         }
       }
       const leg = state.leg;
@@ -2105,9 +2203,23 @@ function managedHoldout(
           if (state.closed.length > 50) state.closed.shift();
           state.earlierPnl = state.priorPnl;
           state.priorPnl = pnl;
+          if (leg.gate) state.gates?.closed(pnl, leg.gate);
+          if (countModel) countSettled.push({ tape: `${exact}|${leg.side}`, count: leg.blockCount ?? 0, pnl });
           if (strategy.relate) settled.push({ exact, symbol, side: leg.side, pnl });
           state.leg = null;
         } else advanceProtection(leg, bar, config.coordination, cost, strategy);
+      }
+      const shadow = state.shadow;
+      if (shadow) {
+        const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000
+          ? Math.ceil(strategy.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
+          : MAX_HOLD;
+        const hit = exitOnBar(shadow.side, shadow.tp, shadow.sl, bar, ++shadow.hold, maxHold);
+        if (hit || offset === hours - 1) {
+          const pnl = closePnl(shadow.side, shadow.entry, hit?.exit ?? bar.c, shadow.qty, cost);
+          state.gates?.closed(pnl, shadow.gate!);
+          state.shadow = null;
+        } else advanceProtection(shadow, bar, config.coordination, cost, strategy);
       }
       const mark = state.leg
         ? closePnl(state.leg.side, state.leg.entry, bar.c, state.leg.qty, cost)
@@ -2119,6 +2231,18 @@ function managedHoldout(
     // A close within this candle can only influence orders in later candles.
     for (const close of settled)
       recordRelationClose(ledger, close.exact, close.symbol, close.side, close.pnl, interval);
+    for (const close of countSettled) {
+      if (close.count > 0) {
+        ledger.record(`${close.tape}|block${close.count}`, close.pnl);
+        const id = `${close.tape}|${close.count}`;
+        lifecycle.set(id, advanceLifecycle(lifecycle.get(id), {
+          count: close.count,
+          netPnl: close.pnl,
+          steps: strategy.blockSteps ?? BLOCK_STEPS_DEFAULT,
+          pauseCount: close.count,
+        }));
+      } else ledger.record(`${close.tape}|base`, close.pnl);
+    }
   }
   return states.map((state) => state.rows);
 }

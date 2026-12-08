@@ -16,8 +16,8 @@ import { completeMarkets } from "../src/lib/desk/forward-capture.ts";
 // prehistory before the period. A period is therefore scored only with data that existed when it closed, and the
 // result is appended to the ledger the first time it is known. Nothing already in the ledger is rewritten.
 //
-//   run   <outDir>   freeze the configuration now and keep recording periods as they close
-//   once  <outDir>   run the most recent closed period and print it, without writing the ledger (plumbing check)
+//   run   <outDir> [profile]   freeze the configuration now and keep recording periods as they close
+//   once  <outDir> [profile]   run the most recent closed period and print it, without writing the ledger (plumbing check)
 
 const PERIOD_MS = 4 * HOUR_MS;
 const SETTLE_MS = 5 * 60_000;
@@ -27,9 +27,18 @@ const HISTORY_HOURS = 132;
 const SLIP_BPS = 1;
 const CONNECTION = "bingx-x01" as const;
 
-const [mode = "once", outDir = "reports/forward-axis"] = process.argv.slice(2);
+// Profiles: "frozen" is the x01 configuration the ledger in reports/forward-axis was frozen with, byte for byte.
+// "kn-port" is the same coordinated profile with CTS-K-N's Axis gate (prev 12 / last 4 / cont 1 / pause 4) and Block
+// recovery (ratio 0.2, 3 steps, stack 3, additive). Both are K-N defaults, not tuned here. Each profile has its own
+// directory, freeze and success count.
+const PROFILES: Record<string, Parameters<typeof normalizeStrategies>[0]> = {
+  frozen: {},
+  "kn-port": { axisModel: "gate", blockModel: "recovery", blockLevels: 3, blockRatio: 0.2, blockSteps: 3 },
+};
+const [mode = "once", outDir = "reports/forward-axis", variant = "frozen"] = process.argv.slice(2);
 if (mode !== "run" && mode !== "once") throw new Error("Choose run or once.");
-const settings = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: true, dca: true, relate: true });
+if (!(variant in PROFILES)) throw new Error(`Unknown profile ${variant}`);
+const settings = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: true, dca: true, relate: true, ...PROFILES[variant] });
 const configHash = createHash("sha256").update(JSON.stringify(settings)).digest("hex");
 const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 
@@ -98,7 +107,7 @@ async function main(): Promise<void> {
   if (!existsSync(freezePath)) {
     writeFileSync(
       freezePath,
-      JSON.stringify({ frozenAt: new Date().toISOString(), commit, configHash, connection: CONNECTION, profile: "coordinated", settings, prehours: PREHOURS, holdoutHours: HOLDOUT_HOURS, slipBps: SLIP_BPS, symbols: REPLAY_SYMBOLS.length }, null, 1),
+      JSON.stringify({ frozenAt: new Date().toISOString(), commit, configHash, connection: CONNECTION, profile: "coordinated", variant, settings, prehours: PREHOURS, holdoutHours: HOLDOUT_HOURS, slipBps: SLIP_BPS, symbols: REPLAY_SYMBOLS.length }, null, 1),
     );
   }
   // Periods that close after the freeze are the only ones recorded. The first is the first boundary after the freeze.
