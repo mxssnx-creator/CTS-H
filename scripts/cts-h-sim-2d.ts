@@ -2,7 +2,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
-import { REPLAY_WARMUP_BARS } from "../src/lib/desk/process.ts";
+import { REPLAY_WARMUP_BARS, traceTrades } from "../src/lib/desk/process.ts";
+import { BOOK } from "../src/lib/desk/constants.ts";
+import { positionNotional } from "../src/lib/desk/math.ts";
 import { captureReplay, runReplay } from "./cts-h-replay.ts";
 
 // Two-day trade simulation on the first 20 markets, with the same coordinated Axis/Block/DCA/Relate settings as the
@@ -52,6 +54,38 @@ const rows = hours.map((h) => {
     cum,
   };
 });
+
+// Orders: each selected config replayed on its own market over the trade window, with the trade legs as the engine
+// books them for that config alone. The coordinated gate and sizing are not applied here, so these are the orders
+// of each config, not the coordinated run's exact fills. PnL is scaled from the trace size to the sim's position size.
+const scale = positionNotional(BOOK) / positionNotional(10_000);
+const tradeStart = capture.end - HOURS * HOUR;
+const orders = (run.report.selected as { name: string; symbol: string; indication: string; range: string }[]).flatMap((item) => {
+  const book = capture.books.find((b) => b.symbol === item.symbol);
+  const m = /tp([\d.]+)_sl([\d.]+) (\w+)$/.exec(item.name);
+  if (!book || !m) return [];
+  const legs = traceTrades(book.bars, item.indication as never, Number(m[1]), Number(m[2]), m[3] as never, "1h");
+  return legs
+    .filter((leg) => leg.t >= tradeStart && leg.t < capture.end)
+    .map((leg) => ({
+      symbol: item.symbol,
+      name: item.name,
+      indication: item.indication,
+      range: item.range,
+      coordination: m[3],
+      tpAtr: Number(m[1]),
+      slOfTp: Number(m[2]),
+      t: new Date(leg.t).toISOString().slice(0, 16).replace("T", " "),
+      side: leg.side === 1 ? "long" : "short",
+      entry: leg.entry,
+      exit: leg.exit,
+      pnl: leg.pnl * scale,
+      cost: leg.cost * scale,
+      reason: leg.reason,
+      hold: leg.hold,
+    }));
+});
+writeFileSync(join(outDir, "orders.json"), JSON.stringify(orders, null, 1));
 
 const f = (n: number, d = 4) => n.toFixed(d);
 const rep = run.report as unknown as Record<string, unknown>;
