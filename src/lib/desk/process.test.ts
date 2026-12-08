@@ -2,7 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_FLOORS, INDICATIONS } from "./constants.ts";
 import { blockQty, clampAxisPartial, clampBlockVol } from "./math.ts";
-import { buildSeries, cellRollup, exitOnBar, indicationBoard, markPositions, mergeFills, signalAt, simulateSessions, sizedNotional, syncBooks, type Bar, type LivePos } from "./process.ts";
+import {
+  buildSeries,
+  cellRollup,
+  exitOnBar,
+  gateCell,
+  indicationBoard,
+  markPositions,
+  mergeFills,
+  signalAt,
+  simulateSessions,
+  sizedNotional,
+  syncBooks,
+  type Bar,
+  type Cell,
+  type LivePos,
+} from "./process.ts";
+import { defaultForInterval } from "./strategies.ts";
 
 function bars(n = 90, drift = 0.003): Bar[] {
   const out: Bar[] = [];
@@ -22,6 +38,61 @@ function bars(n = 90, drift = 0.003): Bar[] {
   }
   return out;
 }
+
+function qualificationCell(pnls: number[]): Cell {
+  let gw = 0;
+  let gl = 0;
+  let wins = 0;
+  for (const pnl of pnls) {
+    if (pnl > 0) {
+      gw += pnl;
+      wins += 1;
+    } else gl -= pnl;
+  }
+  return {
+    id: "1m|BTC-USDT|move|tp0.48_sl0.75|fixed",
+    symbol: "BTC-USDT",
+    indication: "move",
+    interval: "1m",
+    tpAtr: 0.48,
+    slOfTp: 0.75,
+    liveFloor: true,
+    coordination: "fixed",
+    n: pnls.length,
+    wins,
+    gw,
+    gl,
+    net: gw - gl,
+    pf: gl ? gw / gl : gw ? 4 : 0,
+    validExec: false,
+    disabled: false,
+    lastN: pnls.slice(-50),
+    cursorT: 0,
+    side: 0,
+    leg: null,
+  };
+}
+
+test("set admission uses 16 of the last 40 outcomes and suspends a negative last 12", () => {
+  const settings = defaultForInterval("1m");
+  const passing = qualificationCell([...Array(18).fill(1), -1, -1]);
+  const accepted = gateCell(passing, DEFAULT_FLOORS, settings);
+  assert.equal(accepted.qualified, true);
+  assert.equal(accepted.recentWindow, 40);
+  assert.equal(accepted.requiredSamples, 16);
+  assert.equal(accepted.recentSamples, 20);
+
+  const thin = qualificationCell(Array(15).fill(1));
+  const tooFew = gateCell(thin, DEFAULT_FLOORS, settings);
+  assert.equal(tooFew.qualified, false);
+  assert.equal(tooFew.reason, "insufficient-lastn-samples");
+
+  const fading = qualificationCell([...Array(8).fill(2), ...Array(12).fill(-1)]);
+  const rejected = gateCell(fading, DEFAULT_FLOORS, settings);
+  assert.equal(rejected.qualified, false);
+  assert.equal(rejected.disabled, true);
+  assert.equal(rejected.reason, "last12-follow-through");
+});
 
 test("closed-bar pass scores the short grid on a trend", () => {
   const book = { symbol: "BTC-USDT", bars: bars() };
@@ -59,6 +130,30 @@ test("replay range follows the requested window", () => {
   assert.equal(report.bookPre.length, 12);
   assert.match(report.note, /12h/);
   assert.match(report.note, /base/);
+});
+
+test("replay never executes a set that failed its pre-window gate", () => {
+  const book = { symbol: "BTC-USDT", bars: bars(70, 0.003) };
+  const report = simulateSessions([book], 10_000, DEFAULT_FLOORS, {
+    hours: 12,
+    preHours: 24,
+    interval: "1h",
+    indication: "move",
+    range: "short",
+    profile: "baseline",
+    includeSetEvaluations: true,
+  });
+  assert.equal(report.ready, true);
+  assert.ok(report.setEvaluations.length > 0);
+  assert.ok(
+    report.setEvaluations
+      .filter((item) => item.status !== "qualified")
+      .every((item) => item.holdout === null),
+  );
+  assert.equal(
+    report.live.reduce((sum, item) => sum + item.trades, 0),
+    report.setEvaluations.reduce((sum, item) => sum + (item.holdout?.samples ?? 0), 0),
+  );
 });
 
 test("session splits two closed 24h windows", () => {
@@ -111,18 +206,37 @@ function leg(over: Partial<LivePos> = {}): LivePos {
 
 test("live hold follows closed hours and a repeat quote does not age the leg", () => {
   const hour = 3_600_000;
-  const once = markPositions([leg({ openedAt: 10 * hour })], { "BTC-USDT": 101 }, { trail: false, dca: false, equity: 10_000, asOf: 12 * hour });
+  const once = markPositions(
+    [leg({ openedAt: 10 * hour })],
+    { "BTC-USDT": 101 },
+    { trail: false, dca: false, equity: 10_000, asOf: 12 * hour },
+  );
   assert.equal(once.open[0]?.hold, 2);
-  const again = markPositions(once.open, { "BTC-USDT": 102 }, { trail: false, dca: false, equity: 10_000, asOf: 12 * hour });
+  const again = markPositions(
+    once.open,
+    { "BTC-USDT": 102 },
+    { trail: false, dca: false, equity: 10_000, asOf: 12 * hour },
+  );
   assert.equal(again.open[0]?.hold, 2);
   assert.equal(again.closed.length, 0);
-  const aged = markPositions([leg()], { "BTC-USDT": 101 }, { trail: false, dca: false, equity: 10_000, asOf: 24 * hour });
+  const aged = markPositions(
+    [leg()],
+    { "BTC-USDT": 101 },
+    { trail: false, dca: false, equity: 10_000, asOf: 24 * hour },
+  );
   assert.equal(aged.closed[0]?.reason, "hold");
-  const stopped = markPositions([leg({ sl: 99, tp: 110 })], { "BTC-USDT": 97 }, { trail: false, dca: false, equity: 10_000, asOf: hour });
+  const stopped = markPositions(
+    [leg({ sl: 99, tp: 110 })],
+    { "BTC-USDT": 97 },
+    { trail: false, dca: false, equity: 10_000, asOf: hour },
+  );
   assert.equal(stopped.closed[0]?.reason, "sl");
   assert.equal(stopped.closed[0]?.px, 97);
-  const shortStopped = markPositions([leg({ side: -1, sl: 101, tp: 90 })],
-    { "BTC-USDT": 103 }, { trail: false, dca: false, equity: 10_000, asOf: hour });
+  const shortStopped = markPositions(
+    [leg({ side: -1, sl: 101, tp: 90 })],
+    { "BTC-USDT": 103 },
+    { trail: false, dca: false, equity: 10_000, asOf: hour },
+  );
   assert.equal(shortStopped.closed[0]?.reason, "sl");
   assert.equal(shortStopped.closed[0]?.px, 103);
 });
@@ -130,21 +244,47 @@ test("live hold follows closed hours and a repeat quote does not age the leg", (
 test("a minute position ages by its own candle interval after the desk changes timeframe", () => {
   const minute = 60_000;
   const position = leg({ openedAt: 100 * minute, interval: "1m", maxHoldBars: 120 });
-  const pending = markPositions([position], { "BTC-USDT": 100 }, {
-    trail: false, dca: false, equity: 10_000, asOf: 159 * minute,
-  });
+  const pending = markPositions(
+    [position],
+    { "BTC-USDT": 100 },
+    {
+      trail: false,
+      dca: false,
+      equity: 10_000,
+      asOf: 159 * minute,
+    },
+  );
   assert.equal(pending.open[0]?.hold, 59);
-  const closed = markPositions(pending.open, { "BTC-USDT": 100 }, {
-    trail: false, dca: false, equity: 10_000, asOf: 220 * minute,
-  });
+  const closed = markPositions(
+    pending.open,
+    { "BTC-USDT": 100 },
+    {
+      trail: false,
+      dca: false,
+      equity: 10_000,
+      asOf: 220 * minute,
+    },
+  );
   assert.equal(closed.closed[0]?.reason, "hold");
 });
 
 test("intern tape keeps earlier fills when a later bar arrives", () => {
-  const older = { id: "i:a", tape: "intern" as const, symbol: "BTC-USDT", combo: "tp0.48_sl0.75", pnl: 1, px: 10, ts: 1, side: 1 as const };
+  const older = {
+    id: "i:a",
+    tape: "intern" as const,
+    symbol: "BTC-USDT",
+    combo: "tp0.48_sl0.75",
+    pnl: 1,
+    px: 10,
+    ts: 1,
+    side: 1 as const,
+  };
   const newer = { ...older, id: "i:b", ts: 2, pnl: 2 };
   const merged = mergeFills([older], [older, newer]);
-  assert.deepEqual(merged.map((f) => f.id), ["i:b", "i:a"]);
+  assert.deepEqual(
+    merged.map((f) => f.id),
+    ["i:b", "i:a"],
+  );
   assert.equal(mergeFills(merged, [newer]).length, 2);
 });
 
@@ -157,34 +297,52 @@ test("a flat cell does not keep the side of a closed leg", () => {
   assert.ok(again.cells.every((c) => c.side === 0));
 });
 
-
 test("holdout prices cannot change preselection and stale coverage cannot qualify", () => {
   const length = 132;
-  const hourly = bars(length, .004).map((bar) => ({ ...bar, closed: true }));
+  const hourly = bars(length, 0.004).map((bar) => ({ ...bar, closed: true }));
   const boundary = hourly.length - 48;
-  const altered = hourly.map((bar, i) => i < boundary ? bar : ({ ...bar, h: bar.h * 1.1, l: bar.l * .9 }));
-  const a = simulateSessions([{ symbol: "BTC-USDT", bars: hourly }], 10_000, DEFAULT_FLOORS, { hours: 48 });
-  const b = simulateSessions([{ symbol: "BTC-USDT", bars: altered }], 10_000, DEFAULT_FLOORS, { hours: 48 });
+  const altered = hourly.map((bar, i) =>
+    i < boundary ? bar : { ...bar, h: bar.h * 1.1, l: bar.l * 0.9 },
+  );
+  const a = simulateSessions([{ symbol: "BTC-USDT", bars: hourly }], 10_000, DEFAULT_FLOORS, {
+    hours: 48,
+  });
+  const b = simulateSessions([{ symbol: "BTC-USDT", bars: altered }], 10_000, DEFAULT_FLOORS, {
+    hours: 48,
+  });
   assert.equal(a.ready, true);
   assert.deepEqual(a.bookNames, b.bookNames);
   assert.deepEqual(a.bookPre, b.bookPre);
   const gap = hourly.filter((_, i) => i !== length - 8);
-  const c = simulateSessions([{ symbol: "BTC-USDT", bars: gap }], 10_000, DEFAULT_FLOORS, { hours: 48 });
+  const c = simulateSessions([{ symbol: "BTC-USDT", bars: gap }], 10_000, DEFAULT_FLOORS, {
+    hours: 48,
+  });
   assert.equal(c.ready, false);
   assert.deepEqual(c.unavailable, ["BTC-USDT"]);
 });
 
 test("all indications use only candles available at the signal time", () => {
   const original = bars(100, 0.002);
-  const edited = original.map((bar, index) => index <= 60 ? bar : {
-    ...bar, o: bar.o * 1.2, h: bar.h * 1.3, l: bar.l * 0.9,
-    c: bar.c * 1.2, v: bar.v * 30,
-  });
+  const edited = original.map((bar, index) =>
+    index <= 60
+      ? bar
+      : {
+          ...bar,
+          o: bar.o * 1.2,
+          h: bar.h * 1.3,
+          l: bar.l * 0.9,
+          c: bar.c * 1.2,
+          v: bar.v * 30,
+        },
+  );
   const before = buildSeries(original);
   const after = buildSeries(edited);
   for (const indication of INDICATIONS) {
     for (let index = 0; index <= 60; index++)
-      assert.equal(signalAt(indication, original, before, index),
-        signalAt(indication, edited, after, index), `${indication} at bar ${index}`);
+      assert.equal(
+        signalAt(indication, original, before, index),
+        signalAt(indication, edited, after, index),
+        `${indication} at bar ${index}`,
+      );
   }
 });

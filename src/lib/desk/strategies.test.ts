@@ -20,9 +20,11 @@ const cost = 0.0012;
 const winners = [-2, 2, 1, 3, 1, 2];
 const entry = { notional: 100, entry: 100, stop: 95, target: 110, cost };
 
-test("intraday presets apply the studied floor and leave unqualified 1m and 5m indications off", () => {
+test("intraday presets keep 1m and 5m indications off and require a broad Auto PF sample", () => {
   assert.deepEqual(defaultForInterval("1m").enabledIndications, []);
   assert.deepEqual(defaultForInterval("5m").enabledIndications, []);
+  assert.equal(defaultForInterval("1m").autoPfSamples, 16);
+  assert.equal(defaultForInterval("1m").autoPf, true);
   assert.equal(defaultForInterval("5m").marketCount, 60);
   const quarterHour = defaultForInterval("15m");
   assert.deepEqual(quarterHour.enabledIndications, ["macd"]);
@@ -36,11 +38,11 @@ test("Auto PF applies an independent small-sample margin above the configured fl
     autoPf: true,
     minimumPf: 1.2,
     autoPfPenalty: 0.4,
-    autoPfSamples: 4,
+    autoPfSamples: 16,
   });
-  assert.equal(requiredPf(1, 4, settings), 1.6);
-  assert.ok(Math.abs(requiredPf(1, 16, settings) - 1.4) < 1e-12);
-  assert.equal(requiredPf(1.35, 16, settings), 1.55);
+  assert.equal(requiredPf(1, 16, settings), 1.6);
+  assert.ok(Math.abs(requiredPf(1, 40, settings) - 1.4529822128134704) < 1e-12);
+  assert.equal(requiredPf(1.35, 16, settings), 1.75);
   assert.equal(requiredPf(1.35, 16, { ...settings, autoPf: false }), 1.35);
 });
 
@@ -226,7 +228,7 @@ test("asymmetric sub-hour replays score only the selected lane and preserve hour
     ...options,
     strategies: normalizeStrategies({
       autoPf: true,
-      autoPfSamples: 8,
+      autoPfSamples: 16,
       minimumPf: 2,
       autoPfPenalty: 0.4,
     }),
@@ -242,29 +244,45 @@ test("asymmetric sub-hour replays score only the selected lane and preserve hour
     microHoldMinutes: 120,
   });
   const slow = simulateSessions([{ symbol: "ETH-USDT", bars }], BOOK, DEFAULT_FLOORS, {
-    ...options, strategies: gated,
+    ...options,
+    strategies: gated,
   });
   const fast = simulateSessions([{ symbol: "ETH-USDT", bars }], BOOK, DEFAULT_FLOORS, {
-    ...options, strategies: gated, selectedOnly: true,
+    ...options,
+    strategies: gated,
+    selectedOnly: true,
   });
   assert.ok(slow.selected.length > 0);
   assert.deepEqual(fast.bookNames, slow.bookNames);
   assert.deepEqual(fast.bookLive, slow.bookLive);
   assert.deepEqual(fast.selected, slow.selected);
   const changedLater = simulateSessions(
-    [{ symbol: "ETH-USDT", bars: bars.map((bar, i) =>
-      i >= count - 12 * 12 ? { ...bar, o: bar.o * 0.9, h: bar.h * 0.9, l: bar.l * 0.9, c: bar.c * 0.9 } : bar) }],
-    BOOK, DEFAULT_FLOORS, { ...options, strategies: gated, selectedOnly: true },
+    [
+      {
+        symbol: "ETH-USDT",
+        bars: bars.map((bar, i) =>
+          i >= count - 12 * 12
+            ? { ...bar, o: bar.o * 0.9, h: bar.h * 0.9, l: bar.l * 0.9, c: bar.c * 0.9 }
+            : bar,
+        ),
+      },
+    ],
+    BOOK,
+    DEFAULT_FLOORS,
+    { ...options, strategies: gated, selectedOnly: true },
   );
   assert.deepEqual(changedLater.bookNames, fast.bookNames);
   assert.deepEqual(changedLater.bookLive.slice(0, 12), fast.bookLive.slice(0, 12));
 
   const withAxis = normalizeStrategies({ ...gated, axis: true });
   const managed = simulateSessions([{ symbol: "ETH-USDT", bars }], BOOK, DEFAULT_FLOORS, {
-    ...options, strategies: withAxis,
+    ...options,
+    strategies: withAxis,
   });
   const managedFast = simulateSessions([{ symbol: "ETH-USDT", bars }], BOOK, DEFAULT_FLOORS, {
-    ...options, strategies: withAxis, selectedOnly: true,
+    ...options,
+    strategies: withAxis,
+    selectedOnly: true,
   });
   assert.deepEqual(managedFast.bookLive, managed.bookLive);
   assert.deepEqual(managedFast.strategyActions, managed.strategyActions);
@@ -278,15 +296,31 @@ test("periodic reselection matches independent flat-start sessions without futur
   const bars: Bar[] = Array.from({ length: count }, (_, i) => {
     const o = price;
     price *= 1 + Math.sin(i / 4) * 0.008 + 0.002;
-    return { t: end - (count - i) * step, o, c: price, h: Math.max(o, price) * 1.002,
-      l: Math.min(o, price) * 0.998, v: 100 + i, closed: true };
+    return {
+      t: end - (count - i) * step,
+      o,
+      c: price,
+      h: Math.max(o, price) * 1.002,
+      l: Math.min(o, price) * 0.998,
+      v: 100 + i,
+      closed: true,
+    };
   });
   const opts = {
-    hours: 48, preHours: 12, end, interval: "5m", indication: "move",
-    profile: "coordinated", selectedOnly: true,
+    hours: 48,
+    preHours: 12,
+    end,
+    interval: "5m",
+    indication: "move",
+    profile: "coordinated",
+    selectedOnly: true,
   } as const;
   const source = [{ symbol: "ETH-USDT", bars }];
-  const first = simulateSessions(source, BOOK, DEFAULT_FLOORS, { ...opts, hours: 24, end: end - 24 * 3_600_000 });
+  const first = simulateSessions(source, BOOK, DEFAULT_FLOORS, {
+    ...opts,
+    hours: 24,
+    end: end - 24 * 3_600_000,
+  });
   const second = simulateSessions(source, BOOK, DEFAULT_FLOORS, { ...opts, hours: 24 });
   const rolling = simulateSessions(source, BOOK, DEFAULT_FLOORS, { ...opts, reselectHours: 24 });
   assert.equal(rolling.ready, true);
@@ -305,19 +339,34 @@ test("indication studies match separate runs, including the rolling gate and res
   const bars: Bar[] = Array.from({ length: count }, (_, i) => {
     const o = price;
     price *= 1 + Math.sin(i / 4) * 0.008 + 0.002;
-    return { t: end - (count - i) * step, o, c: price, h: Math.max(o, price) * 1.002,
-      l: Math.min(o, price) * 0.998, v: 100 + i, closed: true };
+    return {
+      t: end - (count - i) * step,
+      o,
+      c: price,
+      h: Math.max(o, price) * 1.002,
+      l: Math.min(o, price) * 0.998,
+      v: 100 + i,
+      closed: true,
+    };
   });
   const strategies = normalizeStrategies({
-    enabledIndications: ["move", "direction"], microReplayGate: true,
+    enabledIndications: ["move", "direction"],
+    microReplayGate: true,
   });
   const opts = {
-    hours: 48, preHours: 12, end, interval: "5m", profile: "coordinated",
-    selectedOnly: true, reselectHours: 24, strategies,
+    hours: 48,
+    preHours: 12,
+    end,
+    interval: "5m",
+    profile: "coordinated",
+    selectedOnly: true,
+    reselectHours: 24,
+    strategies,
   } as const;
   const source = [{ symbol: "ETH-USDT", bars }];
   const combined = simulateSessions(source, BOOK, DEFAULT_FLOORS, {
-    ...opts, independentIndications: true,
+    ...opts,
+    independentIndications: true,
   });
   for (const indication of ["move", "direction"] as const) {
     const separate = simulateSessions(source, BOOK, DEFAULT_FLOORS, { ...opts, indication });
@@ -327,8 +376,13 @@ test("indication studies match separate runs, including the rolling gate and res
     assert.equal(result.selected, separate.selected.length);
     assert.ok(Math.abs(result.drawdown - separate.bookDrawdownLive) < 1e-10);
   }
-  assert.throws(() => simulateSessions(source, BOOK, DEFAULT_FLOORS, {
-    ...opts, independentIndications: true,
-    strategies: normalizeStrategies({ ...strategies, axis: true }),
-  }), /overlays/);
+  assert.throws(
+    () =>
+      simulateSessions(source, BOOK, DEFAULT_FLOORS, {
+        ...opts,
+        independentIndications: true,
+        strategies: normalizeStrategies({ ...strategies, axis: true }),
+      }),
+    /overlays/,
+  );
 });

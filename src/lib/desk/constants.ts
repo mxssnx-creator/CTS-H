@@ -9,7 +9,9 @@ export const MAX_MUL = 2.5;
 export const ENGINE_VF = 1;
 export const TRAIL_PCT = 1.5;
 export const LIVE_BLOCK_COUNTS = [1, 3, 4, 5, 6] as const;
-export const LASTN = { eval: 50, valid: 15, disable: 12, minSamples: 4 };
+// Keep a 40-close admission window, with 16 observations required before PF can pass.
+// The shorter 12-close window remains a fast loss-streak suspension check.
+export const LASTN = { eval: 50, valid: 40, disable: 12, minSamples: 16 };
 export const PF = {
   overall: 1.35,
   base: 1,
@@ -157,6 +159,7 @@ export const NEW_INDICATIONS = [
   "momentumPullback",
   "squeezeBreak",
   "rsiRecovery",
+  "atrMomentum",
 ] as const;
 export const INDICATIONS = [...LEGACY_INDICATIONS, ...NEW_INDICATIONS] as const;
 export type Indication = (typeof INDICATIONS)[number];
@@ -175,6 +178,7 @@ export const INDICATION_LABELS: Record<Indication, string> = {
   momentumPullback: "Momentum pullback",
   squeezeBreak: "Compression breakout",
   rsiRecovery: "RSI trend recovery",
+  atrMomentum: "8-bar ATR momentum",
 };
 
 export type Floors = {
