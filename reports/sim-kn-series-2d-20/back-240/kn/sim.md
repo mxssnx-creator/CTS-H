@@ -7,6 +7,7 @@ Profile: coordinated (Axis, Block, DCA, Relate). Slippage 1 bps. Markets with da
 
 - Closes: 44 (wins 27)
 - Net (closed, after cost): -0.0509 USDT
+- Audit: 44 legs, pnl sum -0.0509 USDT vs net -0.0509 USDT, match
 - Prehistory: 48 hours, trade sim: 48 hours, 20 markets
 - Gross profit / gross loss: 1.2625 / 1.3133
 - PF: 0.961

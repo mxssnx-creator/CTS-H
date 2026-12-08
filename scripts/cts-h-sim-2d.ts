@@ -4,7 +4,7 @@ import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
 import { REPLAY_WARMUP_BARS, traceTrades } from "../src/lib/desk/process.ts";
 import { BOOK } from "../src/lib/desk/constants.ts";
-import { positionNotional } from "../src/lib/desk/math.ts";
+import { positionNotional, positionRtCost } from "../src/lib/desk/math.ts";
 import { captureReplay, runReplay } from "./cts-h-replay.ts";
 
 // Two-day trade simulation on the first 20 markets, with the same coordinated Axis/Block/DCA/Relate settings as the
@@ -78,7 +78,7 @@ const rows = hours.map((h) => {
 // of each config, not the coordinated run's exact fills. PnL is scaled from the trace size to the sim's position size.
 const scale = positionNotional(BOOK) / positionNotional(10_000);
 const tradeStart = capture.end - HOURS * HOUR;
-const orders = (run.report.selected as { name: string; symbol: string; indication: string; range: string }[]).flatMap((item) => {
+const standalone = (run.report.selected as { name: string; symbol: string; indication: string; range: string }[]).flatMap((item) => {
   const book = capture.books.find((b) => b.symbol === item.symbol);
   const m = /tp([\d.]+)_sl([\d.]+) (\w+)$/.exec(item.name);
   if (!book || !m) return [];
@@ -103,8 +103,38 @@ const orders = (run.report.selected as { name: string; symbol: string; indicatio
       hold: leg.hold,
     }));
 });
+// The variant's own orders: the closed legs of its coordinated replay, with the gates and counts it ran. These are the
+// trades behind `net` below. The standalone traces above are kept in orders-standalone.json for reference only.
+const iso = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", " ");
+const legs = run.report.legs ?? [];
+const orders = legs.map((leg) => ({
+  symbol: leg.symbol,
+  name: `${leg.indication} ${leg.range} tp${leg.tpAtr} sl${leg.slOfTp} ${leg.coordination}`,
+  indication: leg.indication,
+  range: leg.range,
+  coordination: leg.coordination,
+  tpAtr: leg.tpAtr,
+  slOfTp: leg.slOfTp,
+  t: iso(leg.openT),
+  side: leg.side === 1 ? "long" : "short",
+  entry: leg.entry,
+  exit: leg.exit,
+  pnl: leg.pnl,
+  cost: positionRtCost(leg.entry, leg.exit, leg.qty, leg.cost),
+  reason: leg.reason,
+  hold: Math.round((leg.closeT - leg.openT) / HOUR),
+  blockCount: leg.blockCount,
+  gated: leg.gated,
+}));
+if (!orders.length) console.warn("No legs recorded: check that the variant has Axis or Block on.");
+// Audit: the legs are the trades behind the replay's net, so their pnl must sum to it. A mismatch means the order file
+// and the summary disagree, and the run should not be read.
+const legNet = orders.reduce((sum, order) => sum + order.pnl, 0);
+const variantNet = replay.net;
+const auditOk = Math.abs(legNet - variantNet) <= 1e-6 * Math.max(1, Math.abs(variantNet));
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "orders.json"), JSON.stringify(orders, null, 1));
+writeFileSync(join(outDir, "orders-standalone.json"), JSON.stringify(standalone, null, 1));
 
 const f = (n: number, d = 4) => n.toFixed(d);
 const rep = run.report as unknown as Record<string, unknown>;
@@ -133,6 +163,7 @@ const lines = [
   "",
   `- Closes: ${replay.samples} (wins ${replay.wins})`,
   `- Net (closed, after cost): ${f(replay.net)} USDT`,
+  `- Audit: ${orders.length} legs, pnl sum ${f(legNet)} USDT vs net ${f(variantNet)} USDT, ${auditOk ? "match" : "MISMATCH"}`,
   `- Prehistory: ${PREHOURS} hours, trade sim: ${HOURS} hours, ${SYMBOLS} markets`,
   `- Gross profit / gross loss: ${f(replay.grossProfit)} / ${f(replay.grossLoss)}`,
   `- PF: ${f(replay.pf, 3)}`,

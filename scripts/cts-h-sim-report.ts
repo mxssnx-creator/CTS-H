@@ -13,7 +13,7 @@ const hourly = JSON.parse(readFileSync(`${dir}/hourly.json`, "utf8")) as {
   replayMs: number;
   rows: { t: string; closes: number; wins: number; losses: number; realized: number; mtm: number; equity: number; pf: number; cum: number }[];
 };
-type Order = { symbol: string; name: string; indication: string; range: string; coordination: string; tpAtr: number; slOfTp: number; t: string; side: string; entry: number; exit: number; pnl: number; cost: number; reason: "tp" | "sl" | "time" | "end"; hold: number };
+type Order = { symbol: string; name: string; indication: string; range: string; coordination: string; tpAtr: number; slOfTp: number; t: string; side: string; entry: number; exit: number; pnl: number; cost: number; reason: "tp" | "sl" | "time" | "end"; hold: number; blockCount?: number; gated?: boolean };
 const orders = JSON.parse(readFileSync(`${dir}/orders.json`, "utf8")) as Order[];
 
 const esc = (s: string | number) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -90,10 +90,12 @@ ${groupTable("Results by take-profit step (tp ATR multiple)", groupRows((o) => `
 ${groupTable("Results by stop step (stop as fraction of target)", groupRows((o) => `sl ${o.slOfTp.toFixed(2)}`), "Stop")}
 ${groupTable("Results by exit type", groupRows((o) => o.reason), "Exit")}
 ${groupTable("Results by side", groupRows((o) => o.side), "Side")}
+${groupTable("Results by Axis gate (executed through the gate or not)", groupRows((o) => (o.gated ? "gated" : "ungated")), "Axis gate")}
+${groupTable("Results by Block count", groupRows((o) => `count ${o.blockCount ?? 0}`), "Block count")}
 
 <h2>Orders by exit type</h2>
 ${table(["Exit", "Count"], exitCounts.map(([r, n]) => [esc(r), String(n)]))}
-<p class="mut">Long ${sideCounts[0]} orders, short ${sideCounts[1]} orders. Orders are each config's own legs on its market over the trade window (see the note in the sim script); they are not the coordinated run's exact fills.</p>
+<p class="mut">Long ${sideCounts[0]} orders, short ${sideCounts[1]} orders. Orders are the executed legs of this variant's coordinated replay over the trade window: the same trades that make up the net above (the audit line in sim.md checks that they sum to it).</p>
 
 <h2>Winning symbols</h2>
 ${table(["Symbol", "Orders", "Wins", "Net (USDT)", "PF"], winners.map((g) => [esc(g.key), String(g.n), String(g.wins), f(g.net), f(g.pf)]), 4)}
