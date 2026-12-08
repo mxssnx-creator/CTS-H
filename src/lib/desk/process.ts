@@ -1,9 +1,12 @@
+import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
 import {
   EXTENDED_SL_OF_TP,
   EXTENDED_TP_ATR,
   INDICATIONS,
   LEGACY_INDICATIONS,
   NEW_INDICATIONS,
+  RESEARCH_INDICATIONS,
+  type ResearchIndication,
   LASTN,
   LIVE_SHORT,
   MAX_HOLD,
@@ -227,7 +230,7 @@ const EXECUTION_CONFIGS = [
 ];
 const COORDINATED_CONFIGS = [
   ...EXECUTION_CONFIGS,
-  ...NEW_INDICATIONS.flatMap((indication) =>
+  ...[...NEW_INDICATIONS, ...RESEARCH_INDICATIONS].flatMap((indication) =>
     EXECUTION_CONFIGS.filter((config) => config.indication === "move").map(({ tpAtr, slOfTp }) =>
       settings(indication, tpAtr, slOfTp, true),
     ),
@@ -257,7 +260,13 @@ export function coordinatedConfigs(trailing: boolean, preferences?: StrategySett
     step <= 15 * 60_000 && preferences?.microExtended
       ? [...COORDINATED_CONFIGS, ...MICRO_EXTRA_CONFIGS]
       : COORDINATED_CONFIGS;
-  const candidates = preferences?.extendedTargets ? [...base, ...EXTENDED_COORDINATED_CONFIGS] : base;
+  const extended = preferences?.extendedTargets ? [...base, ...EXTENDED_COORDINATED_CONFIGS] : base;
+  // Research indications run only on one-minute steps, and only when enabled.
+  const candidates = extended.filter(
+    (config) =>
+      !isResearchIndication(config.indication) ||
+      (step === 60_000 && preferences?.enabledIndications.includes(config.indication)),
+  );
   if (
     trailing &&
     (!preferences ||
@@ -555,8 +564,40 @@ export function emaLast(bars: Bar[], n: number): number {
   return emaSeries(bars, n).at(-1) ?? 0;
 }
 
+const researchProfiles = {
+  baseTrendEfficiency: signalProfile("trend/10/5+15+30/efficiency-strict")!,
+  baseBreakoutActivity: signalProfile("breakout/20/1/recent-activity")!,
+  baseBreakoutConfirmed: signalProfile("breakout/10/5+15/plain")!,
+};
+const researchTraces = new WeakMap<Series, { bars: Bar[]; traces: Record<ResearchIndication, Int8Array> }>();
+function isResearchIndication(indication: Indication): indication is ResearchIndication {
+  return Object.hasOwn(researchProfiles, indication);
+}
+
+function researchSignal(indication: ResearchIndication, bars: Bar[], series: Series, i: number): Side | 0 {
+  if (bars[i]!.t - bars[i - 1]!.t !== 60_000 || bars[i]!.closed === false) return 0;
+  const cached = researchTraces.get(series);
+  let traces = cached?.bars === bars && cached.traces[indication].length === bars.length ? cached.traces : undefined;
+  if (!traces) {
+    traces = {
+      baseTrendEfficiency: new Int8Array(bars.length),
+      baseBreakoutActivity: new Int8Array(bars.length),
+      baseBreakoutConfirmed: new Int8Array(bars.length),
+    };
+    const state = {};
+    for (const [index, bar] of bars.entries()) {
+      if (bar.closed === false) break;
+      observeMinute(state, { timestamp: bar.t, open: bar.o, high: bar.h, low: bar.l, close: bar.c, volume: bar.v });
+      for (const name of RESEARCH_INDICATIONS) traces[name][index] = directionFor(state, researchProfiles[name]);
+    }
+    researchTraces.set(series, { bars, traces });
+  }
+  return (traces[indication][i] ?? 0) as Side | 0;
+}
+
 export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Side | 0 {
   if (i < 21 || i >= bars.length) return 0;
+  if (isResearchIndication(ind)) return researchSignal(ind, bars, s, i);
   const b = bars[i]!;
   const a = Math.max(s.atr[i] ?? 0, b.c * 0.0004);
   const impulse = (b.c - b.o) / a;
@@ -823,8 +864,9 @@ export function indicationBoard(bars: Bar[]): IndicationRow[] {
   const z = (series.sd[i] ?? 0) > 0 ? (b.c - (series.mid[i] ?? b.c)) / (series.sd[i] ?? 1) : 0;
   return INDICATIONS.map((name) => {
     const side = signalAt(name, closed, series, i);
-    const detail =
-      name === "direction"
+    const detail = isResearchIndication(name)
+      ? researchProfiles[name].id
+      : name === "direction"
         ? `ema9 ${series.ema9[i]!.toFixed(4)} · ema21 ${series.ema21[i]!.toFixed(4)}`
         : name === "move"
           ? `impulse ${impulse.toFixed(2)} ATR`

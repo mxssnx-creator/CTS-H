@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK, DEFAULT_FLOORS, INDICATIONS } from "./constants.ts";
+import { BOOK, DEFAULT_FLOORS, INDICATIONS, RESEARCH_INDICATIONS } from "./constants.ts";
 import { HOUR_MS } from "./intervals.ts";
 import { buildSeries, REPLAY_WARMUP_BARS, signalAt, simulateSessions, type Bar } from "./process.ts";
 import { normalizeStrategies } from "./strategies.ts";
@@ -38,6 +38,10 @@ const strategies = normalizeStrategies({
   relate: true,
 });
 
+// Research indications run only on one-minute steps and only when enabled, so the coordinated 1-hour engine does not
+// evaluate them. Coverage is checked against the indications it does evaluate.
+const EVALUATED_HOURLY = INDICATIONS.filter((indication) => !(RESEARCH_INDICATIONS as readonly string[]).includes(indication));
+
 test("coverage lists every indication and range with ordered gate counts", () => {
   const report = simulateSessions(books, BOOK, DEFAULT_FLOORS, {
     hours: HOURS,
@@ -47,7 +51,7 @@ test("coverage lists every indication and range with ordered gate counts", () =>
     strategies,
   });
   const keys = new Set(report.coverage.map((row) => `${row.indication}|${row.range}`));
-  for (const indication of INDICATIONS) {
+  for (const indication of EVALUATED_HOURLY) {
     assert.ok(keys.has(`${indication}|short`), `missing ${indication} short`);
     assert.ok(keys.has(`${indication}|wide`), `missing ${indication} wide`);
   }
@@ -90,7 +94,7 @@ test("prehistory signal counts match the engine's own signal function", () => {
     strategies,
   });
   const replayFrom = REPLAY_WARMUP_BARS + PRE;
-  for (const indication of INDICATIONS) {
+  for (const indication of EVALUATED_HOURLY) {
     let pre = 0;
     let replay = 0;
     for (const book of books) {
