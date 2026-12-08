@@ -896,6 +896,16 @@ function pushPnl(cell: Cell, pnl: number) {
   cell.pf = profitFactor(cell.gw, cell.gl);
 }
 
+function passedBase(stats: { n: number; pf: number; net: number }, floors: Floors, settings?: PfSettings) {
+  const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), stats.n, settings);
+  return (
+    stats.n >= BASE_MIN_CLOSES &&
+    stats.pf >= lifetimeFloor &&
+    stats.net > 0 &&
+    !(stats.pf >= PF_NO_LOSS_NEAR && stats.net <= 1e-6)
+  );
+}
+
 // The legacy per-cell gate, used by the coordinated engine and by staged runs with stage progression off. A cell is
 // valid when its last N closes clear the auto PF requirement with non-negative net, it follows through after a
 // suspension, and once it has six or more closes its lifetime record is proven.
@@ -926,12 +936,7 @@ export function gateState(state: GateState, floors: Floors, settings?: PfSetting
   const required = settings?.autoPf ? settings.autoPfSamples : LASTN.minSamples;
   const recentFloor = requiredPf(floors.short, samples, settings);
   const pass = samples >= required && profitFactor(gains, losses) >= recentFloor && net >= 0;
-  const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), state.n, settings);
-  const proven =
-    state.n >= BASE_MIN_CLOSES &&
-    state.pf >= lifetimeFloor &&
-    state.net > 0 &&
-    !(state.pf >= PF_NO_LOSS_NEAR && state.net <= 1e-6);
+  const proven = passedBase(state, floors, settings);
   const followThrough =
     !settings?.autoPf ||
     !settings.autoPfRecent ||
@@ -1534,7 +1539,7 @@ export type HourPoint = {
 };
 
 export type HourAcc = Omit<HourPoint, "net" | "pf">;
-type ReplayGate = { cell: Cell; floors: Floors; settings: StrategySettings };
+type ReplayGate = { cell: Cell; floors: Floors; settings: StrategySettings; baseOnly?: boolean };
 type EquityStats = { net: number; peak: number; trough: number; drawdown: number };
 type IndicationSummary = ReplaySummary & {
   selected: number;
@@ -1654,6 +1659,13 @@ export type ReplayOpts = {
   connection?: ConnectionId;
   profile?: ReplayProfile;
   onQualified?: (row: QualifiedReplay) => void;
+  onBaseQualified?: (row: QualifiedReplay & {
+    indication: Indication;
+    range: "short" | "wide";
+    side: Side;
+    tpAtr: number;
+    slOfTp: number;
+  }) => void;
   strategies?: StrategySettings;
   trailing?: boolean;
   selectedOnly?: boolean;
@@ -1824,6 +1836,7 @@ export function replayWindow(
   gateAtBar?: boolean[],
   ledger?: TradeLeg[],
   laned?: LanedReplay,
+  settleAtEnd = true,
 ) {
   let leg: OpenLeg | null = null;
   let priorMark = 0;
@@ -1873,7 +1886,7 @@ export function replayWindow(
     }
     if (leg) {
       const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, maxHold);
-      if (hit || offset === slots.length - 1) {
+      if (hit || (settleAtEnd && offset === slots.length - 1)) {
         const exitPrice = hit?.exit ?? bar.c;
         const pnl = closePnl(leg.side, leg.entry, exitPrice, leg.qty, cost);
         const roundTripCost = positionRtCost(leg.entry, exitPrice, leg.qty, cost);
@@ -2269,6 +2282,13 @@ export function simulateSessions(
       }
       signalTally.set(indication, tally);
     }
+    const directionSignals = (side: Side) => new Map(
+      [...signalsByIndication].map(([indication, signals]) => [
+        indication, signals.map((signal): Side | 0 => signal === side ? side : 0),
+      ]),
+    );
+    const longs = opts?.onBaseQualified ? directionSignals(1) : new Map<Indication, (Side | 0)[]>();
+    const shorts = opts?.onBaseQualified ? directionSignals(-1) : new Map<Indication, (Side | 0)[]>();
     for (const config of configs) {
       const cov = coverage.get(`${config.indication}|${config.range}`)!;
       if (excluded.has(`${symbol}|${config.key}`)) {
@@ -2279,6 +2299,25 @@ export function simulateSessions(
       cov.configs++;
       const { indication, tpAtr, slOfTp } = config;
       const signals = signalsByIndication.get(indication)!;
+      if (opts?.onBaseQualified && preferences && config.liveFloor && config.coordination === "fixed") {
+        for (const side of [1, -1] as const) {
+          const directionalSignals = side === 1 ? longs.get(indication)! : shorts.get(indication)!;
+          replayWindow(
+            bars, series.atr, directionalSignals, WARMUP, preWork, notional, cost, tpAtr, slOfTp,
+            true, "fixed", false, preferences, interval, undefined, undefined, undefined, undefined, false,
+          );
+          const gate = replayGate(symbol, config, preWork, floors, preferences);
+          replayWindow(
+            bars, series.atr, directionalSignals, replayFrom, liveWork, notional, cost, tpAtr, slOfTp,
+            true, "fixed", false, preferences, interval, { ...gate, baseOnly: true }, undefined, undefined, undefined, false,
+          );
+          const realized = rankPre(liveWork);
+          if (realized.n > 0) opts.onBaseQualified({
+            symbol, key: config.key, indication, range: config.range, side, tpAtr, slOfTp,
+            samples: realized.n, grossProfit: realized.grossProfit, grossLoss: realized.grossLoss,
+          });
+        }
+      }
       replayWindow(
         bars,
         series.atr,
