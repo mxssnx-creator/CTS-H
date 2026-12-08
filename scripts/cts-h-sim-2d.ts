@@ -85,6 +85,7 @@ const orders = (run.report.selected as { name: string; symbol: string; indicatio
       hold: leg.hold,
     }));
 });
+mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "orders.json"), JSON.stringify(orders, null, 1));
 
 const f = (n: number, d = 4) => n.toFixed(d);
