@@ -148,7 +148,10 @@ type DeskState = ConnectionState & {
 const allowAll = Object.fromEntries(ACTIONS.map((a) => [a, true])) as Record<ActionId, boolean>;
 const SESSION_KEY = "cts-h-settings";
 const LEGACY_KEY = "helix-ctsa-session";
-type Preferences = Partial<Pick<ConnectionState, "allow" | "toggles" | "floors" | "strategies" | "intervalProfiles">>;
+type Preferences = Partial<Pick<ConnectionState, "allow" | "toggles" | "floors" | "strategies" | "intervalProfiles">> & {
+  paperAutoEntriesVersion?: number;
+  processingDefaultsVersion?: number;
+};
 
 function log(events: DeskEvent[], kind: string, msg: string): DeskEvent[] {
   return [{ t: Date.now(), kind, msg }, ...events].slice(0, 120);
@@ -168,13 +171,24 @@ function readPreferences(id: ConnectionId): Preferences {
   }
 }
 
-function writePreferences(id: ConnectionId, s: Required<Preferences>) {
+function writePreferences(
+  id: ConnectionId,
+  s: Pick<ConnectionState, "allow" | "toggles" | "floors" | "strategies" | "intervalProfiles">,
+) {
   if (typeof window === "undefined") return;
   try {
     const { allow, toggles, floors, strategies, intervalProfiles } = s;
     localStorage.setItem(
       `${SESSION_KEY}:${id}`,
-      JSON.stringify({ allow, toggles, floors, strategies, intervalProfiles }),
+      JSON.stringify({
+        allow,
+        toggles,
+        floors,
+        strategies,
+        intervalProfiles,
+        paperAutoEntriesVersion: 1,
+        processingDefaultsVersion: 1,
+      }),
     );
   } catch {
     // The active desk remains usable with storage disabled.
@@ -182,12 +196,28 @@ function writePreferences(id: ConnectionId, s: Required<Preferences>) {
 }
 
 function initialScope(saved: Preferences = {}): ConnectionState {
-  const strategies = normalizeStrategies(saved.strategies);
+  const migrateEmptyIntradayIndications = (preferences: Partial<StrategySettings>) => {
+    const interval = preferences.interval;
+    if (
+      (saved.processingDefaultsVersion ?? 0) < 1 &&
+      (interval === "1m" || interval === "5m") &&
+      Array.isArray(preferences.enabledIndications) &&
+      preferences.enabledIndications.length === 0
+    )
+      return { ...preferences, enabledIndications: defaultForInterval(interval).enabledIndications };
+    return preferences;
+  };
+  const strategies = normalizeStrategies(
+    saved.strategies ? migrateEmptyIntradayIndications(saved.strategies) : undefined,
+  );
   const intervalProfiles: Partial<Record<CandleInterval, StrategySettings>> = {};
   if (saved.intervalProfiles && typeof saved.intervalProfiles === "object") {
     for (const [interval, preferences] of Object.entries(saved.intervalProfiles)) {
       if (isCandleInterval(interval) && preferences && typeof preferences === "object")
-        intervalProfiles[interval] = normalizeStrategies({ ...preferences, interval });
+        intervalProfiles[interval] = normalizeStrategies({
+          ...migrateEmptyIntradayIndications({ ...preferences, interval }),
+          interval,
+        });
     }
   }
   return {
@@ -205,11 +235,12 @@ function initialScope(saved: Preferences = {}): ConnectionState {
     events: [],
     allow: { ...allowAll, ...saved.allow },
     toggles: {
-      autoEntries: false,
+      autoEntries: true,
       normal: false,
       trailing: true,
       hedge: true,
       ...saved.toggles,
+      ...((saved.paperAutoEntriesVersion ?? 0) >= 1 ? {} : { autoEntries: true }),
     },
     floors: { ...DEFAULT_FLOORS, ...saved.floors },
     strategies,

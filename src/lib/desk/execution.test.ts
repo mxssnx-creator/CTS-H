@@ -117,7 +117,7 @@ function venue(opts: { hedge?: boolean; failSubmit?: boolean; failReplace?: bool
           `{"code":0,"data":{"cancelResult":"SUCCESS","newOrderResult":"SUCCESS","newOrderId":${newId}}}`,
         );
       }
-      case "/openApi/swap/v2/trade/order":
+      case "/openApi/swap/v2/trade/order": {
         if (init?.method === "DELETE") {
           controlWrites.push({ method: "DELETE", params: p });
           const index = controls.findIndex((row) => row.orderID === p.get("orderId"));
@@ -162,6 +162,7 @@ function venue(opts: { hedge?: boolean; failSubmit?: boolean; failReplace?: bool
           data: { order: { orderId: ORDER_ID, ...orders.get(p.get("clientOrderId")!) } },
         });
         return new Response(queried.replace(`"${ORDER_ID}"`, ORDER_ID));
+      }
       default:
         assert.fail(`Unexpected path ${dest.pathname}`);
     }
