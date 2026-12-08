@@ -121,7 +121,7 @@ export function defaultForInterval(interval: CandleInterval): StrategySettings {
       ...DEFAULT_STRATEGIES,
       interval,
       marketCount: interval === "1m" ? 32 : 60,
-      enabledIndications: [],
+      enabledIndications: INDICATIONS,
     };
   return { ...DEFAULT_STRATEGIES, interval };
 }

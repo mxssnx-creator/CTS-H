@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK, DEFAULT_FLOORS, MODEL_STOP_RISK } from "./constants.ts";
+import { BOOK, DEFAULT_FLOORS, INDICATIONS, MODEL_STOP_RISK } from "./constants.ts";
 import { protectiveStop, sizeAfterLosses, targetDistance } from "./management.ts";
 import { closePnl } from "./math.ts";
 import { exitOnBar, simulateSessions, type Bar } from "./process.ts";
@@ -20,9 +20,9 @@ const cost = 0.0012;
 const winners = [-2, 2, 1, 3, 1, 2];
 const entry = { notional: 100, entry: 100, stop: 95, target: 110, cost };
 
-test("intraday presets keep 1m and 5m indications off and require a broad Auto PF sample", () => {
-  assert.deepEqual(defaultForInterval("1m").enabledIndications, []);
-  assert.deepEqual(defaultForInterval("5m").enabledIndications, []);
+test("intraday presets process every indication and require a broad Auto PF sample", () => {
+  assert.deepEqual(defaultForInterval("1m").enabledIndications, INDICATIONS);
+  assert.deepEqual(defaultForInterval("5m").enabledIndications, INDICATIONS);
   assert.equal(defaultForInterval("1m").autoPfSamples, 16);
   assert.equal(defaultForInterval("1m").autoPf, true);
   assert.equal(defaultForInterval("5m").marketCount, 60);

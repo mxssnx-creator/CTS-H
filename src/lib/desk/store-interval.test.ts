@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK } from "./constants.ts";
+import { BOOK, INDICATIONS } from "./constants.ts";
 import { SYSTEM_ID } from "./coord.ts";
 import { normalizeStrategies } from "./strategies.ts";
 import { mergeSnapshots } from "./snapshot.ts";
@@ -120,6 +120,31 @@ test("an empty indication set remains in preparation instead of reporting perfor
   assert.equal(useDesk.getState().phase, "intern-pre");
 });
 
+test("the 1m desk scores every enabled indication on closed bars", (t) => {
+  const original = useDesk.getState();
+  t.after(() => useDesk.setState(original, true));
+  useDesk.setState({
+    connection: "bingx-public",
+    strategies: normalizeStrategies({ interval: "1h", marketCount: 1 }),
+    intervalProfiles: {},
+    books: [],
+    bookInterval: "1h",
+    cells: [],
+    barSig: "",
+    positions: [],
+    phase: "intern-pre",
+    status: "live",
+    unavailable: [],
+    allow: { ...original.allow, intern_arm: true, intern_all_pre: true },
+    toggles: { ...original.toggles, autoEntries: false },
+  });
+  useDesk.getState().setStrategies({ interval: "1m" });
+  const minute = book(60_000);
+  useDesk.getState().ingest([minute], Date.now(), { resetHistory: true });
+  const processed = new Set(useDesk.getState().cells.map((cell) => cell.indication));
+  assert.deepEqual([...processed].sort(), [...INDICATIONS].sort());
+});
+
 test("stale closed candles cannot open a paper entry even with a fresh quote", (t) => {
   const original = useDesk.getState();
   t.after(() => useDesk.setState(original, true));
@@ -139,9 +164,10 @@ test("stale closed candles cannot open a paper entry even with a fresh quote", (
     bookInterval: "1h", books: [stale], positions: [], orders: [],
     cells: [candidate(stale.bars.at(-1)!.t)], barSig: barSignature([stale]),
     allow: { ...original.allow, promote_real: true, live_paper_execute: true },
-    toggles: { ...original.toggles, autoEntries: true, normal: true },
+    toggles: { ...original.toggles, normal: true },
     phase: "performing", status: "live", unavailable: [], lastEntries: {},
   });
+  assert.equal(original.toggles.autoEntries, true);
   useDesk.getState().ingest([stale], now);
   assert.equal(useDesk.getState().positions.length, 0);
   useDesk.setState({ books: [fresh], cells: [candidate(fresh.bars.at(-1)!.t)],
