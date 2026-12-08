@@ -6,6 +6,7 @@ import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
 import { HOUR_MS } from "../src/lib/desk/intervals.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
 import { captureReplay, runReplay } from "./cts-h-replay.ts";
+import { completeMarkets } from "../src/lib/desk/forward-capture.ts";
 
 // Paper forward test of the frozen x01 configuration. No orders are sent and no account keys are read: every candle comes
 // from BingX public market data. The configuration is the one in the x01 report: the coordinated profile with Axis,
@@ -56,7 +57,8 @@ type LedgerRow = {
 
 async function scorePeriod(end: number): Promise<LedgerRow> {
   const capture = await captureReplay(CONNECTION, REPLAY_SYMBOLS, end, HISTORY_HOURS, "1h");
-  const markets = capture.books.filter((book) => !book.error && book.bars.length > 0).length;
+  // Every market must be present: a partial capture throws here, so the period is retried and never written short.
+  const markets = completeMarkets(capture.books, REPLAY_SYMBOLS);
   const run = runReplay(capture, HOLDOUT_HOURS, SLIP_BPS, "coordinated", settings, {
     preHours: PREHOURS,
     selectedOnly: true,
@@ -109,16 +111,22 @@ async function main(): Promise<void> {
   for (;;) {
     const due = floorTo(Date.now() - SETTLE_MS, PERIOD_MS);
     if (due > last) {
-      for (let end = last + PERIOD_MS; end <= due; end += PERIOD_MS) {
+      let end = last + PERIOD_MS;
+      let attempt = 0;
+      while (end <= due) {
         try {
           const row = await scorePeriod(end);
           appendFileSync(ledgerPath, `${JSON.stringify(row)}\n`);
           console.log(`${new Date(end).toISOString()} net ${row.net.toFixed(3)} closes ${row.closes} PF ${row.pf.toFixed(3)} markets ${row.markets}`);
           last = end;
+          end += PERIOD_MS;
+          attempt = 0;
         } catch (error) {
-          // A failed period is retried on the next pass, and is never written as if it had run.
-          console.error(`${new Date(end).toISOString()} failed: ${error instanceof Error ? error.message : String(error)}`);
-          break;
+          // The same period is retried with backoff (1, 2, 4, 8, then 10 minutes). It is never written unless complete.
+          attempt++;
+          const waitMs = Math.min(10 * 60_000, 60_000 * 2 ** Math.min(attempt - 1, 4));
+          console.error(`${new Date(end).toISOString()} failed (attempt ${attempt}, retry in ${waitMs / 1000}s): ${error instanceof Error ? error.message : String(error)}`);
+          await sleep(waitMs);
         }
       }
     }

@@ -10,6 +10,7 @@ import type { ReplayProfile } from "../src/lib/desk/config-policy.ts";
 import { BOOK, DEFAULT_FLOORS, LASTN, POSITION_RT_COST_PCT } from "../src/lib/desk/constants.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "../src/lib/desk/intervals.ts";
 import { loadKlines } from "../src/lib/desk/market.server.ts";
+import { settleEach } from "../src/lib/desk/forward-capture.ts";
 import { positionNotional } from "../src/lib/desk/math.ts";
 import { periodRows, type PeriodRow } from "../src/lib/desk/periods.ts";
 import type { LanePolicy, StagedSummary } from "../src/lib/desk/lanes.ts";
@@ -42,6 +43,8 @@ export type Capture = {
   interval?: CandleInterval;
 };
 
+const CAPTURE_CONCURRENCY = 4;
+
 export async function captureReplay(
   connection: ConnectionId,
   symbols: string[],
@@ -61,20 +64,19 @@ export async function captureReplay(
   if (!(end > 0) || end % step !== 0 || end > serverTime - 3_000 || !Number.isInteger(requested))
     throw new Error("History and replay end must align to the closed UTC candle interval.");
   const began = performance.now();
+  // Bounded in-flight requests: firing every market at once is what trips the BingX public rate limit.
   const built = await Promise.all([
-    Promise.allSettled(
-      symbols.map(async (symbol) => {
-        const bars: Bar[] = [];
-        let cursor = end - requested * step;
-        while (cursor < end) {
-          const limit = Math.min(1_000, (end - cursor) / step);
-          cursor += limit * step;
-          const page = await loadKlines(client, symbol, limit, cursor, interval);
-          bars.push(...page);
-        }
-        return bars;
-      }),
-    ),
+    settleEach(symbols, CAPTURE_CONCURRENCY, async (symbol) => {
+      const bars: Bar[] = [];
+      let cursor = end - requested * step;
+      while (cursor < end) {
+        const limit = Math.min(1_000, (end - cursor) / step);
+        cursor += limit * step;
+        const page = await loadKlines(client, symbol, limit, cursor, interval);
+        bars.push(...page);
+      }
+      return bars;
+    }),
     client.publicGet<unknown>("/openApi/swap/v2/quote/contracts"),
   ]);
   const books = built[0].map((item, i) => ({
