@@ -165,6 +165,7 @@ export type Series = {
 };
 
 const PF_NO_LOSS_NEAR = 3.999;
+const BASE_MIN_CLOSES = 6;
 export const REPLAY_WARMUP_BARS = 22;
 const WARMUP = REPLAY_WARMUP_BARS;
 const SHORT_COMBOS = allShortCombos();
@@ -600,7 +601,7 @@ export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
   const pass = samples >= required && profitFactor(gains, losses) >= recentFloor && net >= 0;
   const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), cell.n, settings);
   const proven =
-    cell.n >= 6 &&
+    cell.n >= BASE_MIN_CLOSES &&
     cell.pf >= lifetimeFloor &&
     cell.net > 0 &&
     !(cell.pf >= PF_NO_LOSS_NEAR && cell.net <= 1e-6);
@@ -610,7 +611,7 @@ export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
     cell.lastN.length - suspension < Math.max(3, Math.ceil(required / 2)) ||
     (suspensionNet > 0 &&
       profitFactor(recentGains, recentLosses) >= Math.max(floors.base, floors.short, 1));
-  cell.validExec = cell.liveFloor && pass && followThrough && (cell.n < 6 || proven);
+  cell.validExec = cell.liveFloor && proven && pass && followThrough;
   cell.disabled =
     !cell.validExec && cell.lastN.length - suspension >= LASTN.minSamples && suspensionNet < 0;
 }
@@ -1809,12 +1810,15 @@ export function simulateSessions(
       );
       const quality = rankPre(preWork, coordinated, recentGate);
       const threshold = requiredPf(minPf, quality.n, qualification);
+      const baseFloor = requiredPf(Math.max(floors.base, floors.overall), quality.n, qualification);
+      const basePassed = quality.n >= BASE_MIN_CLOSES && quality.net > 0 && quality.pf >= baseFloor;
       const followThrough =
         !recentGate ||
         quality.recentSamples < Math.max(3, Math.ceil(minSamples / 2)) ||
         (quality.recentNet > 0 && quality.recentPf >= Math.max(minPf, 1));
       const pass =
         config.liveFloor &&
+        basePassed &&
         quality.n >= minSamples &&
         quality.net > 0 &&
         quality.pf >= threshold &&
