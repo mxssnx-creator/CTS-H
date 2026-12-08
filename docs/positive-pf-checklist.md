@@ -24,6 +24,7 @@ Status is what is true on the branch today. A box is ticked only when the eviden
 - [x] 3-day, 30-market sim: 104 closes, net −0.89, PF 0.74.
 - [x] Staged study on 36 markets: no variant passes on every window.
 - [x] Prehistory PF 3.45 against live PF 0.77 (selection bias; diagnosis in `reports/sim-series-2d-20/pf-diagnosis.txt`).
+- [x] Six-window diagnostic series, both variants on identical captures (not judged; `reports/sim-kn-series-2d-20/`). Windows: 48 h each, 20 markets, ending at `SIM_BACK_HOURS` 0, 48, 96, 144, 192 and 240 hours before the run (2026-12-08). Frozen: net −0.36 over the six, PF 0.97 pooled, 393 closes, 2 of 6 windows positive. kn-port: net +0.73, PF 1.15 pooled, 191 closes, 3 of 6 positive. Caveats: back-0 is almost the window looked at before the kn-port freeze; the older windows overlap the frozen runner's backfilled periods (not holdouts for it); and six windows is a small sample, where results swing widely between windows. The kn-port number here is a diagnostic only. Its judged result is the forward ledger.
 - [x] Diagnostic (not judged, one window, looked at before the kn-port freeze): 48 h / 20 markets, cached capture. Frozen config: net 0.380, PF 1.21, 72 closes. kn-port (Axis gate plus Block recovery): net 0.620, PF 1.80, 38 closes. Axis gate alone: net 0.689, PF 1.76. Block recovery alone: net 0.578, PF 1.28. Block count model: net −0.056, PF 0.98. One window is not a result, and the kn-port number is not a clean test.
 
 ## Cross-project check
@@ -35,7 +36,7 @@ Status is what is true on the branch today. A box is ticked only when the eviden
 - [x] CTS-K-N's Axis (`deriveAxisTrades`) and Block (`lib/block-count-state.ts`, `deriveBlockTrades`) ported as opt-in models, tested against K-N's own fixtures (`entry-gates.test.ts`).
 - [ ] CTS-K-N's ladder-style Axis (rung spacing, per-range tapes) and its per-configuration block sets are not ported. This repo's Axis is the gate only.
 - [x] CTS-C's Block (`shared/cts-lastn/blocks.ts`) compared with K-N's. It is a different implementation: 1,560 policies against K-N's 1,040, short counts 5 to 20 in steps of 3 (K-N: 12, 16, 20, 24), signed Exec blocks that need positive evidence after costs (`lastRequiresPF`), a pass rule for negative polarity of gl ≥ gp × minPf, and compensated sums for near-cancelling totals. Not ported, and its results are not compared here.
-- [ ] CTS-K-V and CTS-K-C Axis and Block code not compared. **Not done.**
+- [x] CTS-K-V and CTS-K-C compared (read-only shallow clones; both have the same coordinator, `lib/strategy-coordinator.ts`, with the same Block formula). Their **Block** is a volume multiplier by live open positions on the symbol, `m(n) = 1 + (n − 1) × ratio` (ratio 0.25 to 3.0, stack 2 to 8, default 3). It has no per-count PF floors, no count tapes, no lifecycle and no pause. Their **Axis** is a Cartesian grid of Sets over prev 0 to 12, last 0 to 4, cont 0 to 8 and pause 0 to 8. The pause axis there is a last-N validation window, not K-N's skip-after-losses gate, and nothing in that grid is ported here. K-V and K-C differ only in limits (live Sets 500 against 400, real Sets 12000 against 20000) and in K-C's carried scalar fields. Neither repo's results were run here.
 - [ ] Any indication from another project added here, evaluated on data none of us used to pick it. **Not done.**
 
 ## Stages and gates
