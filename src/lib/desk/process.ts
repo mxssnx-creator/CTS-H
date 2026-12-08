@@ -191,6 +191,7 @@ export type TradeLeg = {
 };
 
 const PF_NO_LOSS_NEAR = 3.999;
+const BASE_MIN_CLOSES = 6;
 export const REPLAY_WARMUP_BARS = 22;
 const WARMUP = REPLAY_WARMUP_BARS;
 const SHORT_COMBOS = allShortCombos();
@@ -927,7 +928,7 @@ export function gateState(state: GateState, floors: Floors, settings?: PfSetting
   const pass = samples >= required && profitFactor(gains, losses) >= recentFloor && net >= 0;
   const lifetimeFloor = requiredPf(Math.max(floors.base, floors.overall), state.n, settings);
   const proven =
-    state.n >= 6 &&
+    state.n >= BASE_MIN_CLOSES &&
     state.pf >= lifetimeFloor &&
     state.net > 0 &&
     !(state.pf >= PF_NO_LOSS_NEAR && state.net <= 1e-6);
@@ -936,7 +937,7 @@ export function gateState(state: GateState, floors: Floors, settings?: PfSetting
     !settings.autoPfRecent ||
     state.lastN.length - suspension < Math.max(3, Math.ceil(required / 2)) ||
     (suspensionNet > 0 && profitFactor(recentGains, recentLosses) >= Math.max(floors.base, floors.short, 1));
-  const validExec = state.liveFloor && pass && followThrough && (state.n < 6 || proven);
+  const validExec = state.liveFloor && proven && pass && followThrough;
   const disabled = !validExec && state.lastN.length - suspension >= LASTN.minSamples && suspensionNet < 0;
   return { validExec, disabled, requiredRecentPf: recentFloor };
 }
@@ -2296,6 +2297,8 @@ export function simulateSessions(
       );
       const quality = rankPre(preWork, coordinated, recentGate);
       const threshold = requiredPf(minPf, quality.n, qualification);
+      const baseFloor = requiredPf(Math.max(floors.base, floors.overall), quality.n, qualification);
+      const basePassed = quality.n >= BASE_MIN_CLOSES && quality.net > 0 && quality.pf >= baseFloor;
       const followThrough =
         !recentGate ||
         quality.recentSamples < Math.max(3, Math.ceil(minSamples / 2)) ||
@@ -2303,6 +2306,7 @@ export function simulateSessions(
       const pass =
         fixed !== undefined ||
         (config.liveFloor &&
+          basePassed &&
           quality.n >= minSamples &&
           quality.net > 0 &&
           quality.pf >= threshold &&

@@ -188,3 +188,16 @@ test("all indications use only candles available at the signal time", () => {
         signalAt(indication, edited, after, index), `${indication} at bar ${index}`);
   }
 });
+
+test("an indication remains ineligible until its own Base evaluation passes", async () => {
+  const { gateCell } = await import("./process.ts");
+  const [cell] = syncBooks([], [{ symbol: "BTC-USDT", bars: bars(30) }], 1000, DEFAULT_FLOORS).cells;
+  assert.ok(cell);
+  cell.liveFloor = true;
+  Object.assign(cell, { n: 5, net: 3, pf: 4, lastN: [1, 1, 1, 1, -1] });
+  gateCell(cell, DEFAULT_FLOORS);
+  assert.equal(cell.validExec, false);
+  Object.assign(cell, { n: 6, net: 4, pf: 5, lastN: [1, 1, 1, 1, -1, 1] });
+  gateCell(cell, DEFAULT_FLOORS);
+  assert.equal(cell.validExec, true);
+});
