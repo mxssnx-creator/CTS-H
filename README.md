@@ -72,6 +72,12 @@ The 1m and 5m presets start with no indications enabled: none of the 14 individu
 
 Use `--independent-indications --strategies none` to show a separate portfolio for every enabled indication, with one qualified configuration selected per market and indication. The portfolios overlap and must not be added together. `--selected-only` avoids replaying nonselected configurations and preserves the selected portfolio result. `--reselect-hours 24` requalifies using only the preceding prehistory at each 24-hour boundary, and closes open replay positions at that boundary; `--reselect-hours 0` freezes the original preselection for the full replay. Daily reselection is a replay model: the paper desk reevaluates continuously and does not automatically flatten positions every 24 hours. Paper and exchange execution therefore need separate forward validation.
 
+Run the offline post-Base replay on a directory of closed 1-minute `SYMBOL-USDT.json` OHLCV arrays. Pass a UTC cutoff for each 24-hour holdout. The report includes every fixed bracket with settled outcomes after its own directional Base gate. [The candidate manifest](examples/post-base-performing-configs.json) records the exact markets, sides, ranges, indication parameters, brackets, Base rules and fold results.
+
+```bash
+node scripts/replay-post-base.ts ./candles 2026-11-10T17:01:00Z 2026-11-11T17:01:00Z
+```
+
 Auto PF defaults to four closed trades and a 0.15 margin at four closes, above the configured minimum of 1.00 or 1.35 for the 15m preset. The margin decreases with the square root of the sample size. The recent-close check is enabled by default and requires positive follow-through when the recent sample is large enough. Replay preselection checks the later half of its prehistory; paper scoring uses recent closes and lifetime evidence, so the filters are not identical. Replay freezes eligible selections between reselection boundaries. Use `--min-pf` and `--auto-pf on|off` for direct comparisons.
 
 Published exclusions apply to calibrated 1h configurations on their own connection, symbol, indication and bracket. An exclusion required at least 24 closes, pooled PF no greater than 0.80, at least three losing periods with six or more closes each and zero adequately sampled winning periods. The rules take effect after the last calibration cutoff.

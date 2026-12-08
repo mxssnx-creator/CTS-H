@@ -201,3 +201,15 @@ test("an indication remains ineligible until its own Base evaluation passes", as
   gateCell(cell, DEFAULT_FLOORS);
   assert.equal(cell.validExec, true);
 });
+
+test("post-Base replay emits fixed, directional closes without selecting one configuration", () => {
+  const rows: { key: string; side: number; samples: number }[] = [];
+  const book = { symbol: "BTC-USDT", bars: bars(115, 0.012) };
+  const report = simulateSessions([book], 10_000, DEFAULT_FLOORS, {
+    profile: "coordinated", indication: "break", trailing: false,
+    preHours: 60, hours: 30, onBaseQualified: (row) => rows.push(row),
+  });
+  assert.equal(report.ready, true);
+  assert.ok(new Set(rows.map(({ key }) => key)).size > 1);
+  assert.ok(rows.every(({ key, side, samples }) => key.startsWith("break|") && side === 1 && samples > 0));
+});
