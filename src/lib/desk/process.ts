@@ -1,11 +1,6 @@
 import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
-import {
-  AXIS_DEFAULT,
-  BLOCK_RECOVERY_SHARED_DEFAULT,
-  EntryGates,
-  type GateDecision,
-  type RecoveryParams,
-} from "./entry-gates.ts";
+import { EntryGates, type GateDecision, gateParamsOf } from "./entry-gates.ts";
+import type { LiveGates } from "./live-gates.ts";
 import {
   advanceLifecycle,
   BLOCK_LOOKBACK_DEFAULT,
@@ -189,6 +184,10 @@ export type LivePos = {
   system: string;
   connection: string;
   type: "position";
+  // Entry gates (live-gates.ts). A shadow is an entry the gates did not execute: unit size, same exit, no capacity.
+  gate?: GateDecision;
+  blockCount?: number;
+  shadow?: boolean;
 };
 
 export type TapeFill = {
@@ -1307,6 +1306,10 @@ export type SizeOpts = {
   actions?: StrategyActions;
   limit?: number;
   interval?: CandleInterval;
+  // Entry gates and Block counts of the paper engine. Without them the entries are sized as before.
+  gates?: LiveGates;
+  // Configurations with a shadow still running: they do not take a new entry until it closes.
+  shadowed?: ReadonlySet<string>;
 };
 
 export function sizedNotional(base: number, opts: { block: boolean; axis: boolean }): number {
@@ -1340,14 +1343,19 @@ export function openFromPerforming(
   const out: LivePos[] = [];
   const base = positionNotional(equity) * (opts.strategies?.volumeFactor ?? 1);
   const actions = opts.actions ?? newStrategyActions();
+  // Shadows are not legs: the limit counts executed entries only.
+  let opened = 0;
   for (const c of ranked) {
-    if (out.length >= (opts.limit ?? MAX_LIVE_LEGS)) break;
+    if (opened >= (opts.limit ?? MAX_LIVE_LEGS)) break;
     const key = `${c.symbol}:${c.indication}`;
     if (seen.has(key)) continue;
+    if (opts.shadowed?.has(c.id)) continue;
     if (!opts.hedge && symbols.has(c.symbol)) continue;
     const m = marks[c.symbol];
     if (!m || !(m.price > 0) || !(m.atr > 0)) continue;
     seen.add(key);
+    // A shadow also holds its symbol for the rest of this pass when hedging is off; it is not a position, but the
+    // symbol check stays as simple as before.
     symbols.add(c.symbol);
     const side = (c.signal ?? c.side) as Side;
     const a = Math.max(m.atr, m.price * 0.0004);
@@ -1358,8 +1366,57 @@ export function openFromPerforming(
     const tp = m.price + side * tpDist;
     const sl = m.price - side * slDist;
     if (!(tp > 0 && sl > 0)) continue;
+    // The gates decide for an entry the replay would also consider (managedHoldout): a free configuration with valid exit
+    // levels. An entry they do not execute runs as a shadow: unit size, the same exit, and no capacity or money.
+    const gate = opts.gates && opts.strategies ? opts.gates.decide(c.id, opts.strategies) : null;
+    if (gate && !gate.execute) {
+      out.push({
+        id: `s:${TAG}${scope.connection}:${c.id}:${c.cursorT}`,
+        symbol: c.symbol,
+        side,
+        qty: 1,
+        qtyBase: 1,
+        entry: m.price,
+        mark: m.price,
+        peak: m.price,
+        tp,
+        sl,
+        combo: comboId(c.tpAtr, c.slOfTp),
+        indication: c.indication,
+        coordination: c.coordination,
+        configId: c.id,
+        trailRules: opts.strategies
+          ? { trailActivation: opts.strategies.trailActivation, trailDistance: opts.strategies.trailDistance }
+          : undefined,
+        interval,
+        maxHoldBars: CANDLE_INTERVALS[interval] <= 15 * 60_000 && opts.strategies
+          ? Math.ceil(opts.strategies.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
+          : MAX_HOLD,
+        hold: 0,
+        dca: 0,
+        openedAt: Date.now(),
+        system: scope.system,
+        connection: scope.connection,
+        type: "position",
+        gate,
+        shadow: true,
+      });
+      continue;
+    }
+    // The Block count (count model) is read from its own tapes, as in managedHoldout. Entries sized at a count run with
+    // scale-in off, so the count alone sets their volume.
+    const gates = opts.gates;
+    const tape = `${c.id}|${side}`;
+    const countChoice = gates && opts.strategies && opts.strategies.block && opts.strategies.blockModel === "count"
+      ? chooseBlockCount(
+          opts.strategies,
+          gates.baseCloses(tape),
+          (count) => gates.countCloses(tape, count),
+          (count) => gates.countLifecycle(tape, count),
+        )
+      : null;
     const funded = opts.strategies
-      ? base * sizeAfterLosses(c.lastN.at(-2), c.lastN.at(-1))
+      ? base * sizeAfterLosses(c.lastN.at(-2), c.lastN.at(-1)) * (gate?.multiplier ?? 1) * (countChoice?.multiplier ?? 1)
       : sizedNotional(base, {
           block: opts.block && c.pf >= (opts.floors?.block ?? 0),
           axis: opts.axis && c.pf >= (opts.floors?.axis ?? 0),
@@ -1368,10 +1425,11 @@ export function openFromPerforming(
     const related = opts.strategies
       ? (opts.evidence?.recent(relationKey(opts.strategies.relateScope, c.symbol, side, interval)) ?? [])
       : [];
+    const entrySettings = opts.strategies && countChoice ? { ...opts.strategies, block: false } : opts.strategies;
     const { qty, plan, sizing } = opts.strategies
       ? managedEntry(
           { notional: funded, entry: m.price, stop: sl, target: tp, cost: POSITION_RT_COST_PCT },
-          opts.strategies,
+          entrySettings ?? opts.strategies,
           c.lastN,
           related,
           actions,
@@ -1382,6 +1440,8 @@ export function openFromPerforming(
           plan: undefined,
           sizing: undefined,
         };
+    if ((countChoice?.count ?? 0) > 0 || (gate?.multiplier ?? 1) > 1) actions.block++;
+    opened++;
     out.push({
       id: `x:${TAG}${scope.connection}:${c.id}:${c.cursorT}`,
       symbol: c.symbol,
@@ -1421,6 +1481,8 @@ export function openFromPerforming(
       system: scope.system,
       connection: scope.connection,
       type: "position",
+      gate: gate ?? undefined,
+      blockCount: countChoice ? countChoice.count : undefined,
     });
   }
   return out;
@@ -2099,25 +2161,7 @@ export function managedHoldout(
   const lifecycle = new Map<string, CountLifecycle>();
   // K-N's entry gates (entry-gates.ts). An entry the gates do not execute still runs as a shadow with the same exit, so
   // the outcome stream they read is the configuration's whole stream, as in K-N's derivation.
-  const axisParams = strategy.axis && strategy.axisModel === "gate"
-    ? {
-        prev: strategy.axisPrev ?? AXIS_DEFAULT.prev,
-        last: strategy.axisLast ?? AXIS_DEFAULT.last,
-        cont: strategy.axisCont ?? AXIS_DEFAULT.cont,
-        pause: strategy.axisPause ?? AXIS_DEFAULT.pause,
-      }
-    : null;
-  const recoveryParams: RecoveryParams | null = strategy.block && strategy.blockModel === "recovery"
-    ? {
-        volumeRatio: strategy.blockRatio,
-        incrementSteps: strategy.blockSteps ?? BLOCK_STEPS_DEFAULT,
-        maxStack: strategy.blockLevels,
-        adjustMode: strategy.blockMode,
-        sharedRatio: BLOCK_RECOVERY_SHARED_DEFAULT,
-        activeSkipSteps: strategy.blockActiveSkip ?? 0,
-        holdWhileNegative: true,
-      }
-    : null;
+  const { axis: axisParams, recovery: recoveryParams } = gateParamsOf(strategy);
   const gated = axisParams !== null || recoveryParams !== null;
   const states = inputs.map((input) => ({
     input,

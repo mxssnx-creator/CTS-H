@@ -1,4 +1,5 @@
-import { volumeMultiplier } from "./block-count.ts";
+import { BLOCK_STEPS_DEFAULT, volumeMultiplier } from "./block-count.ts";
+import type { StrategySettings } from "./strategies.ts";
 
 // Entry gates, ported from CTS-K-N's family derivations (lib/historic-test-family-derivations.ts), which define what
 // Axis and Block do over a configuration's own stream of outcomes.
@@ -158,4 +159,46 @@ export class EntryGates {
     this.axis?.observe(pnl);
     if (decision.admitted) this.recovery?.observe(pnl, decision.ranAtCount);
   }
+}
+
+// The gate parameters a configuration runs with, from its settings. Each is null when its model is off. The replay and
+// the paper engine both build their gates from here, so the two cannot drift apart.
+export function gateParamsOf(
+  strategy: Pick<
+    StrategySettings,
+    | "axis"
+    | "axisModel"
+    | "axisPrev"
+    | "axisLast"
+    | "axisCont"
+    | "axisPause"
+    | "block"
+    | "blockModel"
+    | "blockRatio"
+    | "blockSteps"
+    | "blockLevels"
+    | "blockMode"
+    | "blockActiveSkip"
+  >,
+): { axis: AxisParams | null; recovery: RecoveryParams | null } {
+  const axis: AxisParams | null = strategy.axis && strategy.axisModel === "gate"
+    ? {
+        prev: strategy.axisPrev ?? AXIS_DEFAULT.prev,
+        last: strategy.axisLast ?? AXIS_DEFAULT.last,
+        cont: strategy.axisCont ?? AXIS_DEFAULT.cont,
+        pause: strategy.axisPause ?? AXIS_DEFAULT.pause,
+      }
+    : null;
+  const recovery: RecoveryParams | null = strategy.block && strategy.blockModel === "recovery"
+    ? {
+        volumeRatio: strategy.blockRatio,
+        incrementSteps: strategy.blockSteps ?? BLOCK_STEPS_DEFAULT,
+        maxStack: strategy.blockLevels,
+        adjustMode: strategy.blockMode,
+        sharedRatio: BLOCK_RECOVERY_SHARED_DEFAULT,
+        activeSkipSteps: strategy.blockActiveSkip ?? 0,
+        holdWhileNegative: true,
+      }
+    : null;
+  return { axis, recovery };
 }
