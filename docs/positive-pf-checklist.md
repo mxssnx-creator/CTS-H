@@ -34,7 +34,8 @@ Status is what is true on the branch today. A box is ticked only when the eviden
 - [x] `CTS-C`: its own docs show negative validation windows (net −97.5 fit, −119.3 validation).
 - [x] CTS-K-N's Axis (`deriveAxisTrades`) and Block (`lib/block-count-state.ts`, `deriveBlockTrades`) ported as opt-in models, tested against K-N's own fixtures (`entry-gates.test.ts`).
 - [ ] CTS-K-N's ladder-style Axis (rung spacing, per-range tapes) and its per-configuration block sets are not ported. This repo's Axis is the gate only.
-- [ ] CTS-C, CTS-K-V and CTS-K-C Axis and Block code compared for differences. **Not done.**
+- [x] CTS-C's Block (`shared/cts-lastn/blocks.ts`) compared with K-N's. It is a different implementation: 1,560 policies against K-N's 1,040, short counts 5 to 20 in steps of 3 (K-N: 12, 16, 20, 24), signed Exec blocks that need positive evidence after costs (`lastRequiresPF`), a pass rule for negative polarity of gl ≥ gp × minPf, and compensated sums for near-cancelling totals. Not ported, and its results are not compared here.
+- [ ] CTS-K-V and CTS-K-C Axis and Block code not compared. **Not done.**
 - [ ] Any indication from another project added here, evaluated on data none of us used to pick it. **Not done.**
 
 ## Stages and gates
