@@ -129,6 +129,30 @@ type OpenLeg = {
   blockCount?: number;
   // The entry gates' decision for this leg or shadow (entry-gates.ts). Undefined when no gate runs.
   gate?: GateDecision;
+  // Open time of the entry bar, for the per-order record.
+  openT?: number;
+};
+
+// A closed leg of the coordinated replay, for the per-order breakdown (scripts/cts-h-sim-2d.ts). Shadows are not legs.
+export type ReplayLeg = {
+  symbol: string;
+  indication: string;
+  range: string;
+  coordination: string;
+  tpAtr: number;
+  slOfTp: number;
+  side: Side;
+  openT: number;
+  closeT: number;
+  entry: number;
+  exit: number;
+  qty: number;
+  cost: number;
+  pnl: number;
+  reason: "tp" | "sl" | "time" | "end";
+  blockCount: number;
+  // True when the leg was admitted by an Axis gate (a shadow-tracked entry that the gate executed).
+  gated: boolean;
 };
 
 // The Block count model for one entry: the highest count whose own record passes, judged against this configuration's
@@ -1714,6 +1738,8 @@ type ReplaySummary = {
 };
 
 export type SessionReport = {
+  // Closed legs of the coordinated replay (coordinated profile only).
+  legs?: ReplayLeg[];
   ready: boolean;
   note: string;
   pre: HourPoint[];
@@ -2153,6 +2179,7 @@ export function managedHoldout(
   strategy: StrategySettings,
   actions: StrategyActions,
   interval: CandleInterval,
+  legs?: ReplayLeg[],
 ) {
   const ledger = new RelationLedger();
   // The entry gates and Block counts are the paper engine's state (live-gates.ts), so the replay and the paper engine run one
@@ -2222,7 +2249,7 @@ export function managedHoldout(
               ledger.recent(`${exact}|${side}`),
             );
             if (blockCount > 0 || (decision?.multiplier ?? 1) > 1) actions.block++;
-            state.leg = { side, entry: bar.o, tp, sl, qty: entry.qty, hold: 0, plan: entry.plan, blockCount, gate: decision ?? undefined };
+            state.leg = { side, entry: bar.o, tp, sl, qty: entry.qty, hold: 0, plan: entry.plan, blockCount, gate: decision ?? undefined, openT: bar.t };
           }
         }
       }
@@ -2244,6 +2271,25 @@ export function managedHoldout(
           if (state.closed.length > 50) state.closed.shift();
           state.earlierPnl = state.priorPnl;
           state.priorPnl = pnl;
+          legs?.push({
+            symbol,
+            indication: config.indication,
+            range: config.range,
+            coordination: config.coordination ?? "none",
+            tpAtr: config.tpAtr,
+            slOfTp: config.slOfTp,
+            side: leg.side,
+            openT: leg.openT ?? bar.t,
+            closeT: bar.t,
+            entry: leg.entry,
+            exit: hit?.exit ?? bar.c,
+            qty: leg.qty,
+            cost,
+            pnl,
+            reason: hit?.reason ?? "end",
+            blockCount: leg.blockCount ?? 0,
+            gated: Boolean(leg.gate),
+          });
           if (leg.gate) live.settle(exact, pnl, leg.gate);
           if (countModel) countSettled.push({ tape: `${exact}|${leg.side}`, count: leg.blockCount ?? 0, pnl });
           if (strategy.relate) settled.push({ exact, symbol, side: leg.side, pnl });
@@ -2397,6 +2443,7 @@ export function simulateSessions(
   const minPf = Math.max(floors.base, floors.short);
   const strategyActions = newStrategyActions();
   const managed: ManagedReplayInput[] = [];
+  const legs: ReplayLeg[] = [];
   const present = new Set(aligned.map((b) => b.symbol));
   const unavailable = books.map((b) => b.symbol).filter((s) => !present.has(s));
   const clock = (from: number, length = from === WARMUP ? preLength : replayLength) =>
@@ -2680,6 +2727,7 @@ export function simulateSessions(
       strategies,
       strategyActions,
       interval,
+      legs,
     );
     for (const input of managed) {
       const tape = rows[input.slot]!;
@@ -2706,6 +2754,7 @@ export function simulateSessions(
       }]))
     : undefined;
   return {
+    legs: strategies && managed.length ? legs : undefined,
     ready: aligned.length > 0,
     note: aligned.length
       ? `The ${preHours}h pre-window selects one cell per symbol after PF qualification. The next ${hours}h start flat with those cells${coordinated ? "" : ` at ${size} size`}. Entries use the next open and ambiguous candles hit the stop first.${selectedOnly ? " Portfolio outcomes cover selected cells." : ""}`

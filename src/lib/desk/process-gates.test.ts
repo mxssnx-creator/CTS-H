@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { managedHoldout, type Bar } from "./process.ts";
+import { managedHoldout, type Bar, type ReplayLeg } from "./process.ts";
 import { defaultForInterval, newStrategyActions, normalizeStrategies } from "./strategies.ts";
 
 // Wiring test for the entry gates: the replay itself, not only the gate arithmetic.
@@ -48,4 +48,21 @@ test("without the gate, the same stream trades as before", () => {
   const plain = run({ axisModel: "scale" });
   const undefinedModel = run({});
   assert.equal(plain, undefinedModel);
+});
+
+// Audit: the legs recorded by the replay are the trades behind its realized pnl, so their pnl sums to the same net.
+test("the recorded legs sum to the replay's realized pnl, and gated legs are flagged", () => {
+  const { bars, signals, atr } = series(400, 7);
+  const strategy = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: false, dca: false, relate: false, axisModel: "gate", axisPrev: 12, axisLast: 0, axisCont: 1, axisPause: 4 });
+  const legs: ReplayLeg[] = [];
+  const rows = managedHoldout(
+    [{ symbol: "TST-USDT", bars, atr, signals, config, pre: [], cost: 0.0012, slot: 0 }],
+    10, 300, 1000, strategy, newStrategyActions(), "1h", legs,
+  );
+  const realized = rows[0]!.reduce((sum, row) => sum + row.realized, 0);
+  const closes = rows[0]!.reduce((sum, row) => sum + row.trades, 0);
+  const legNet = legs.reduce((sum, leg) => sum + leg.pnl, 0);
+  assert.equal(legs.length, closes, "one leg per close");
+  assert.ok(Math.abs(legNet - realized) < 1e-9, `leg pnl ${legNet} equals realized ${realized}`);
+  assert.ok(legs.length > 0 && legs.every((leg) => leg.gated), "every executed leg came through the Axis gate");
 });
