@@ -158,7 +158,9 @@ export const NEW_INDICATIONS = [
   "squeezeBreak",
   "rsiRecovery",
 ] as const;
-export const INDICATIONS = [...LEGACY_INDICATIONS, ...NEW_INDICATIONS] as const;
+export const RESEARCH_INDICATIONS = ["baseTrendEfficiency", "baseBreakoutActivity", "baseBreakoutConfirmed"] as const;
+export type ResearchIndication = (typeof RESEARCH_INDICATIONS)[number];
+export const INDICATIONS = [...LEGACY_INDICATIONS, ...NEW_INDICATIONS, ...RESEARCH_INDICATIONS] as const;
 export type Indication = (typeof INDICATIONS)[number];
 export const INDICATION_LABELS: Record<Indication, string> = {
   direction: "Trend direction",
@@ -175,6 +177,9 @@ export const INDICATION_LABELS: Record<Indication, string> = {
   momentumPullback: "Momentum pullback",
   squeezeBreak: "Compression breakout",
   rsiRecovery: "RSI trend recovery",
+  baseTrendEfficiency: "Trend efficiency · 5+15+30m",
+  baseBreakoutActivity: "Activity breakout · 1m",
+  baseBreakoutConfirmed: "Confirmed breakout · 5+15m",
 };
 
 export type Floors = {
