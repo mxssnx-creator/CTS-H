@@ -77,6 +77,9 @@ export type StrategySettings = TrailSettings &
     axisLast?: number;
     axisCont?: number;
     axisPause?: number;
+    // Per-set max hold from the set's own take-profit holds (hold-calc.ts), recalculated every holdSamples closes. Off by default.
+    holdAuto?: boolean;
+    holdSamples?: number;
   };
 
 export const DEFAULT_STRATEGIES: StrategySettings = {
@@ -187,6 +190,9 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
   if (config.interval === "1m") config.marketCount = Math.min(config.marketCount, 32);
   if (input.blockModel === "scale" || input.blockModel === "count" || input.blockModel === "recovery")
     config.blockModel = input.blockModel;
+  if (input.holdAuto === true) config.holdAuto = true;
+  if (typeof input.holdSamples === "number" && Number.isFinite(input.holdSamples))
+    config.holdSamples = Math.min(30, Math.max(2, Math.round(input.holdSamples)));
   if (input.axisModel === "scale" || input.axisModel === "gate") config.axisModel = input.axisModel;
   const bounded = (raw: unknown, lo: number, hi: number) =>
     typeof raw === "number" && Number.isFinite(raw) ? Math.min(hi, Math.max(lo, Math.round(raw))) : undefined;

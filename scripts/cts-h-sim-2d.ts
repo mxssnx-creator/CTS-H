@@ -28,6 +28,7 @@ const VARIANTS: Record<string, Parameters<typeof normalizeStrategies>[0]> = {
   count: { blockModel: "count", blockLevels: 6 },
   axisGate: { axisModel: "gate", block: false },
   blockRecovery: { axis: false, blockModel: "recovery", blockLevels: 3, blockRatio: 0.2, blockSteps: 3 },
+  hold: { holdAuto: true, holdSamples: Number(process.env.SIM_HOLD_SAMPLES ?? 6) },
   kn: { axisModel: "gate", blockModel: "recovery", blockLevels: 3, blockRatio: 0.2, blockSteps: 3 },
 };
 const variant = process.env.SIM_VARIANT ?? "frozen";

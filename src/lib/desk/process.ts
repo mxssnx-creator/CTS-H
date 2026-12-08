@@ -1,3 +1,4 @@
+import { HoldCalc, HOLD_DEFAULTS } from "./hold-calc.ts";
 import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
 import type { GateDecision } from "./entry-gates.ts";
 import { LiveGates } from "./live-gates.ts";
@@ -2192,6 +2193,7 @@ export function managedHoldout(
     rows: Array.from({ length: hours }, (_, i) => hourAccumulator(input.bars[from + i]!.t)),
     closed: input.pre.filter((row) => row.trades > 0).map((row) => row.realized),
     leg: null as OpenLeg | null,
+    hold: strategy.holdAuto ? new HoldCalc(MAX_HOLD, { ...HOLD_DEFAULTS, samples: strategy.holdSamples ?? HOLD_DEFAULTS.samples }) : null,
     shadow: null as OpenLeg | null,
     priorPnl: undefined as number | undefined,
     earlierPnl: undefined as number | undefined,
@@ -2258,8 +2260,9 @@ export function managedHoldout(
         const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000
           ? Math.ceil(strategy.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
           : MAX_HOLD;
-        const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, maxHold);
+        const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, state.hold ? Math.min(maxHold, state.hold.maxHold) : maxHold);
         if (hit || offset === hours - 1) {
+          state.hold?.record({ hold: leg.hold, reason: hit?.reason ?? "end" });
           const pnl = closePnl(leg.side, leg.entry, hit?.exit ?? bar.c, leg.qty, cost);
           row.trades = 1;
           row.realized = pnl;
