@@ -1,0 +1,12 @@
+{
+  "rule": "Forward success for the coord-low x01 configuration: coordinations only (fixed, dynamic, breakeven), no Axis, Block, DCA or Relate, volume factor 0.1. Paper, public data; a separate config from the frozen and kn-port configs.",
+  "configHash": "54efb871f601bfc5d19cfa07e06026b948d139c43f9c8c77d3f2f8025acacb6c",
+  "freezeFile": "reports/forward-coord-low/freeze.json",
+  "fixedBeforeNewPeriods": true,
+  "judgedOn": "4-hour periods whose periodEnd is after the commit that adds this file, in reports/forward-coord-low/ledger.jsonl order",
+  "periodsRequired": 84,
+  "passIf": { "pfAtLeast": 1.10, "netPositive": true },
+  "failIf": "any 20 consecutive closes with PF below 1.10 pause automatic entries (src/lib/desk/forward-rules.ts)",
+  "notJudgedOn": ["any period scored before this file's commit", "backfilled periods (the runner does not backfill)", "any diagnostic window"],
+  "changes": "Settings in freeze.json are NOT changed on this ledger. Any change starts a new rule and a new count from zero. Live orders on bingx-x01 are not part of this ledger and need keys and per-ticket confirmation."
+}

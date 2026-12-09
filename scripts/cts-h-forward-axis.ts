@@ -33,6 +33,8 @@ const CONNECTION = "bingx-x01" as const;
 // directory, freeze and success count.
 const PROFILES: Record<string, Parameters<typeof normalizeStrategies>[0]> = {
   frozen: {},
+  // Coordinations only (fixed / dynamic / breakeven), no Axis, Block, DCA or Relate, at the lowest volume factor.
+  "coord-low": { axis: false, block: false, dca: false, relate: false, volumeFactor: 0.1 },
   "kn-port": { axisModel: "gate", blockModel: "recovery", blockLevels: 3, blockRatio: 0.2, blockSteps: 3 },
 };
 const [mode = "once", outDir = "reports/forward-axis", variant = "frozen"] = process.argv.slice(2);
