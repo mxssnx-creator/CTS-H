@@ -32,7 +32,16 @@ export type Variant = {
   holdMul: number;
   /** Apply the loss-streak size reduction to this lane's positions. */
   throttle: boolean;
+  /** Bars a lane stays out of the market after a win or a loss, independently per direction. */
+  pause?: DirectionalPause;
 };
+
+export type Pause = { win: number; loss: number };
+export type DirectionalPause = { long: Pause; short: Pause };
+export const symmetricPause = (win: number, loss: number): DirectionalPause => ({
+  long: { win, loss },
+  short: { win, loss },
+});
 
 export type StageGate = {
   name: string;
@@ -55,12 +64,14 @@ const variant = (
   trail: TrailRules,
   holdMul = 1,
   throttle = false,
+  pause?: DirectionalPause,
 ): Variant => ({
-  key: `${coordination}${coordination === "fixed" ? "" : `@${trail.trailActivation}/${trail.trailDistance}`}${holdMul === 1 ? "" : `|hold${holdMul}`}${throttle ? "|throttle" : ""}`,
+  key: `${coordination}${coordination === "fixed" ? "" : `@${trail.trailActivation}/${trail.trailDistance}`}${holdMul === 1 ? "" : `|hold${holdMul}`}${throttle ? "|throttle" : ""}${pause ? `|pause L${pause.long.win}/${pause.long.loss} S${pause.short.win}/${pause.short.loss}` : ""}`,
   coordination,
   trail,
   holdMul,
   throttle,
+  pause,
 });
 
 export const BASE_VARIANT = variant("fixed", FIXED_TRAIL);
@@ -71,12 +82,19 @@ export const MAIN_VARIANTS: readonly Variant[] = [
   variant("breakeven", TIGHT_TRAIL),
   variant("dynamic", TIGHT_TRAIL),
 ];
-export const REAL_VARIANTS: readonly Variant[] = [
-  variant("fixed", FIXED_TRAIL, 1, false),
-  variant("fixed", FIXED_TRAIL, 1, true),
-  variant("fixed", FIXED_TRAIL, 2, false),
-  variant("fixed", FIXED_TRAIL, 2, true),
+const PAUSES: (DirectionalPause | undefined)[] = [
+  undefined,
+  symmetricPause(0, 3),
+  symmetricPause(0, 8),
+  symmetricPause(2, 8),
+  { long: { win: 0, loss: 3 }, short: { win: 0, loss: 8 } },
+  { long: { win: 0, loss: 8 }, short: { win: 0, loss: 3 } },
 ];
+export const REAL_VARIANTS: readonly Variant[] = [1, 2].flatMap((holdMul) =>
+  [false, true].flatMap((throttle) =>
+    PAUSES.map((pause) => variant("fixed", FIXED_TRAIL, holdMul, throttle, pause)),
+  ),
+);
 
 export const DEFAULT_STAGES: readonly StageGate[] = [
   { name: "Base", minPf: 1.2, maxDrawdown: 0.04, minSamples: 6 },
@@ -95,11 +113,19 @@ export type StageOpts = {
   stages?: readonly StageGate[];
   maxHoldBars?: number;
   topLanes?: number;
+  /** Bracket families for Base: ATR-scaled ("atr") and fixed-percent Micro/Minimal/Short/Low-Range/Tick/Scalp ("micro"). */
+  ranges?: readonly ("atr" | "micro")[];
+  /** "split" gives every direction its own lanes; "both" lets one lane trade either direction. */
+  directions?: "split" | "both";
+  /** Pause applied to Base lanes (per direction). */
+  basePause?: DirectionalPause;
   /** Called on every lane close; for audits and tests. */
   trace?: (row: { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number; valid: boolean }) => void;
 };
 
-type Bracket = { side: Side; price: number; tpDist: number; slDist: number; key: string };
+type Bracket = { side: Side; price: number; tpDist: number; slDist: number; hold: number; key: string };
+
+type Tags = { indication: string; range: string; direction: string };
 
 type Leg = {
   side: Side;
@@ -120,6 +146,7 @@ type Lane = {
   parent: Lane | null;
   variant: Variant;
   label: string;
+  tags: Tags;
   ring: Float64Array;
   len: number;
   head: number;
@@ -133,11 +160,22 @@ type Lane = {
   net: number;
   entriesIn: number;
   closes: number;
+  pauseLong: number;
+  pauseShort: number;
 };
 
 type Close = { bar: number; pnl: number };
-type StageAcc = { lanes: number; everValid: number; validEnd: number; entries: number; closes: Close[]; allCloses: number };
+type Agg = { n: number; wins: number; gp: number; gl: number; net: number };
+type StageAcc = {
+  lanes: number;
+  everValid: number;
+  validEnd: number;
+  entries: number;
+  closes: Close[];
+  variants: Map<string, Agg & { lanes: number; valid: number }>;
+};
 
+export type Rollup = { trades: number; wins: number; net: number; pf: number };
 export type StageSummary = {
   stage: string;
   lanes: number;
@@ -148,6 +186,7 @@ export type StageSummary = {
   net: number;
   pf: number;
   drawdown: number;
+  variants: Record<string, Rollup & { lanes: number; validAtEnd: number }>;
   top: { lane: string; pf: number; net: number; drawdown: number; closes: number }[];
 };
 
@@ -160,9 +199,20 @@ export type StageReport = {
   /** Final-stage active entries, one lane per entry (the lane with the highest PF when it opened). */
   book: { trades: number; net: number; pf: number; drawdown: number; wins: number };
   bookBySymbol: Record<string, { trades: number; net: number }>;
+  /** The book split by Base indication, bracket, direction and the variant chosen at each later stage. */
+  bookBreakdown: Record<string, Record<string, Rollup>>;
   gates: Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "window">[];
   ms: number;
 };
+
+const newAgg = (): Agg => ({ n: 0, wins: 0, gp: 0, gl: 0, net: 0 });
+function add(a: Agg, pnl: number) {
+  a.n++;
+  a.net += pnl;
+  if (pnl > 0) { a.gp += pnl; a.wins++; } else a.gl -= pnl;
+}
+const aggPf = (a: Agg) => (a.gl < 1e-12 ? (a.gp > 1e-12 ? 4 : 0) : a.gp / a.gl);
+const rollup = (a: Agg): Rollup => ({ trades: a.n, wins: a.wins, net: a.net, pf: aggPf(a) });
 
 function roll(rows: readonly Close[]) {
   const ordered = rows.slice().sort((a, b) => a.bar - b.bar);
@@ -176,10 +226,11 @@ function roll(rows: readonly Close[]) {
   return { net, drawdown, wins, trades: ordered.length, pf: gl < 1e-12 ? (gp > 1e-12 ? 4 : 0) : gp / gl };
 }
 
-function newLane(stage: number, parent: Lane | null, v: Variant, label: string, window: number): Lane {
+function newLane(stage: number, parent: Lane | null, v: Variant, label: string, window: number, tags: Tags): Lane {
   return {
-    stage, parent, variant: v, label, ring: new Float64Array(window), len: 0, head: 0, legs: [],
+    stage, parent, variant: v, label, tags, ring: new Float64Array(window), len: 0, head: 0, legs: [],
     children: null, valid: false, busy: false, everValid: false, pf: 0, dd: 0, net: 0, entriesIn: 0, closes: 0,
+    pauseLong: -1, pauseShort: -1,
   };
 }
 
@@ -192,7 +243,7 @@ function pushResult(lane: Lane, pnl: number) {
 }
 
 /** Re-evaluates the last-N window. O(N) per close; closes are rare compared with bars. */
-function gate(lane: Lane, g: Required<Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples">>, unit: number) {
+function gate(lane: Lane, g: Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples">, unit: number) {
   const { ring, len } = lane;
   const size = ring.length;
   let at = len < size ? 0 : lane.head;
@@ -212,17 +263,60 @@ function gate(lane: Lane, g: Required<Pick<StageGate, "minPf" | "maxDrawdown" | 
   return len >= g.minSamples && net > 0 && pf >= g.minPf && lane.dd <= g.maxDrawdown;
 }
 
-export function stageBaseConfigs(interval: CandleInterval, indications: readonly Indication[] = INDICATIONS) {
+/** Fixed-percent brackets with minute holds; the Micro, Minimal, Short and Low-Range sets match the trend/breakout study. */
+export const MICRO_RANGES = [
+  { range: "Tick", tpPct: 0.0015, slPct: 0.002, holdMin: 8 },
+  { range: "Scalp", tpPct: 0.002, slPct: 0.0015, holdMin: 10 },
+  { range: "Micro", tpPct: 0.003, slPct: 0.003, holdMin: 15 },
+  { range: "Low-Range", tpPct: 0.004, slPct: 0.004, holdMin: 24 },
+  { range: "Minimal", tpPct: 0.006, slPct: 0.004, holdMin: 30 },
+  { range: "Short", tpPct: 0.012, slPct: 0.009, holdMin: 60 },
+] as const;
+
+export type BaseBracket =
+  | { range: string; tpAtr: number; slOfTp: number }
+  | { range: string; tpPct: number; slPct: number; holdMin: number };
+
+export function stageBaseConfigs(
+  interval: CandleInterval,
+  indications: readonly Indication[] = INDICATIONS,
+  ranges: readonly ("atr" | "micro")[] = ["atr", "micro"],
+) {
   const research = new Set<string>(RESEARCH_INDICATIONS);
-  const brackets: { tpAtr: number; slOfTp: number }[] = [];
-  for (const tpAtr of SHORT_TP)
-    for (const slOfTp of SHORT_SL)
-      if (tpAtr + 1e-12 >= LIVE_SHORT.minTp && slOfTp + 1e-12 >= LIVE_SHORT.minSlOfTp && tpAtr <= LIVE_SHORT.maxTp + 1e-12)
-        brackets.push({ tpAtr, slOfTp });
-  for (const tpAtr of WIDE_TP_ATR) for (const slOfTp of WIDE_SL_OF_TP) brackets.push({ tpAtr, slOfTp });
+  const brackets: BaseBracket[] = [];
+  if (ranges.includes("atr")) {
+    for (const tpAtr of SHORT_TP)
+      for (const slOfTp of SHORT_SL)
+        if (tpAtr + 1e-12 >= LIVE_SHORT.minTp && slOfTp + 1e-12 >= LIVE_SHORT.minSlOfTp && tpAtr <= LIVE_SHORT.maxTp + 1e-12)
+          brackets.push({ range: `short tp${tpAtr.toFixed(2)} sl${slOfTp.toFixed(2)}`, tpAtr, slOfTp });
+    for (const tpAtr of WIDE_TP_ATR)
+      for (const slOfTp of WIDE_SL_OF_TP)
+        brackets.push({ range: `wide tp${tpAtr.toFixed(2)} sl${slOfTp.toFixed(2)}`, tpAtr, slOfTp });
+  }
+  if (ranges.includes("micro")) brackets.push(...MICRO_RANGES);
   return indications
     .filter((indication) => !research.has(indication) || interval === "1m")
     .map((indication) => ({ indication, brackets }));
+}
+
+const rangeFamily = (range: string) => (/^(short|wide) /.test(range) ? range.split(" ")[0]! : range);
+
+type Prepared = { slice: Bar[]; series: ReturnType<typeof buildSeries>; signals: Map<string, Int8Array> };
+const preparedCache = new WeakMap<Bar[], Map<string, Prepared>>();
+
+function prepare(bars: Bar[], n: number, indications: readonly Indication[]) {
+  let byKey = preparedCache.get(bars);
+  if (!byKey) preparedCache.set(bars, (byKey = new Map()));
+  const id = `${bars.length}|${n}|${bars.at(-1)?.t ?? 0}`;
+  let hit = byKey.get(id);
+  if (!hit) {
+    const slice = bars.slice(-n);
+    byKey.set(id, (hit = { slice, series: buildSeries(slice), signals: new Map() }));
+  }
+  for (const indication of indications)
+    if (!hit.signals.has(indication))
+      hit.signals.set(indication, Int8Array.from({ length: hit.slice.length }, (_, i) => signalAt(indication, hit.slice, hit.series, i)));
+  return hit;
 }
 
 export function runStages(
@@ -248,23 +342,30 @@ export function runStages(
     minPf: s.minPf, maxDrawdown: s.maxDrawdown, minSamples: s.minSamples, window: Math.max(1, s.window ?? LASTN.eval),
   }));
   const notional = positionNotional(opts.equity ?? 10_000) * (opts.volumeFactor ?? 1);
-  const baseHold = opts.maxHoldBars ?? (step <= 15 * 60_000
+  const atrHold = opts.maxHoldBars ?? (step <= 15 * 60_000
     ? Math.ceil((defaultForInterval(interval).microHoldMinutes * 60_000) / step)
     : MAX_HOLD);
-  const configs = stageBaseConfigs(interval, opts.indications);
-  const acc: StageAcc[] = stages.map(() => ({ lanes: 0, everValid: 0, validEnd: 0, entries: 0, closes: [], allCloses: 0 }));
+  const configs = stageBaseConfigs(interval, opts.indications, opts.ranges);
+  const split = (opts.directions ?? "split") === "split";
+  const baseVariant: Variant = opts.basePause ? { ...BASE_VARIANT, pause: opts.basePause } : BASE_VARIANT;
+  const acc: StageAcc[] = stages.map(() => ({ lanes: 0, everValid: 0, validEnd: 0, entries: 0, closes: [], variants: new Map() }));
   const laneStats = stages.map(() => [] as Lane[]);
-  const book = new Map<string, { score: number; bar: number; pnl: number; symbol: string }>();
-  const topLanes = opts.topLanes ?? 5;
+  const book = new Map<string, { score: number; bar: number; pnl: number; symbol: string; lane: Lane }>();
   const tops = stages.map(() => [] as Lane[]);
+  const topLanes = opts.topLanes ?? 5;
   const symbols: string[] = [];
+  const need = REPLAY_WARMUP_BARS + preLen + liveLen;
+  const variantAgg = (stage: number, key: string) => {
+    let row = acc[stage]!.variants.get(key);
+    if (!row) acc[stage]!.variants.set(key, (row = { ...newAgg(), lanes: 0, valid: 0 }));
+    return row;
+  };
 
   for (const { symbol, bars } of books) {
-    if (bars.length < REPLAY_WARMUP_BARS + preLen + liveLen) continue;
-    const slice = bars.slice(-(REPLAY_WARMUP_BARS + preLen + liveLen));
+    if (bars.length < need) continue;
     symbols.push(symbol);
+    const { slice, series, signals } = prepare(bars, need, configs.map((c) => c.indication));
     const liveFrom = REPLAY_WARMUP_BARS + preLen;
-    const series = buildSeries(slice);
     const atr = series.atr;
     const cost = opts.costs?.[symbol] ?? POSITION_RT_COST_PCT;
     const busy: Lane[][] = stages.map(() => []);
@@ -273,9 +374,9 @@ export function runStages(
       if (!lane.busy) { lane.busy = true; busy[lane.stage]!.push(lane); }
     };
 
-    const open = (lane: Lane, b: Bracket) => {
+    const open = (lane: Lane, b: Bracket, t: number) => {
+      if (t < (b.side > 0 ? lane.pauseLong : lane.pauseShort)) return;
       const v = lane.variant;
-      const slDist = b.slDist;
       const planned = v.throttle
         ? notional * sizeAfterLosses(
             lane.len > 1 ? lane.ring[(lane.head - 2 + lane.ring.length) % lane.ring.length] : undefined,
@@ -283,57 +384,71 @@ export function runStages(
           )
         : notional;
       const tp = b.price + b.side * b.tpDist;
-      const sl = b.price - b.side * slDist;
+      const sl = b.price - b.side * b.slDist;
       if (!(tp > 0 && sl > 0)) return;
       const active = lane.valid;
       lane.entriesIn++;
       lane.legs.push({
         side: b.side, entry: b.price, tp, sl,
-        qty: stopCappedQty(planned, b.price, slDist, cost, v.throttle ? b.side : 0),
-        hold: 0, maxHold: Math.max(1, Math.ceil(baseHold * v.holdMul)), favorable: b.price,
+        qty: stopCappedQty(planned, b.price, b.slDist, cost, v.throttle ? b.side : 0),
+        hold: 0, maxHold: Math.max(1, Math.ceil(b.hold * v.holdMul)), favorable: b.price,
         active, score: lane.pf, key: b.key,
       });
       touch(lane);
-      if (active && lane.children) for (const child of lane.children) open(child, b);
+      if (active && lane.children) for (const child of lane.children) open(child, b, t);
     };
 
     // Stage 0 lanes grouped by indication so a bar only visits lanes with a live signal.
-    const base = configs.map(({ indication, brackets }) => ({
-      indication,
-      lanes: brackets.map(({ tpAtr, slOfTp }) => {
-        const lane = newLane(0, null, BASE_VARIANT, `${symbol}|${indication}|tp${tpAtr.toFixed(2)}_sl${slOfTp.toFixed(2)}`, gates[0]!.window);
-        return { lane, tpAtr, slOfTp };
-      }),
-      signals: Int8Array.from({ length: slice.length }, (_, i) => signalAt(indication, slice, series, i)),
-    }));
-    for (const group of base) {
-      acc[0]!.lanes += group.lanes.length;
-      for (const { lane } of group.lanes) laneStats[0]!.push(lane);
-    }
+    const base = configs.map(({ indication, brackets }) => {
+      const dirs: (Side | 0)[] = split ? [1, -1] : [0];
+      const long: { lane: Lane; bracket: BaseBracket }[] = [];
+      const short: { lane: Lane; bracket: BaseBracket }[] = [];
+      for (const bracket of brackets) for (const dir of dirs) {
+        const tags: Tags = {
+          indication, range: rangeFamily(bracket.range), direction: dir > 0 ? "long" : dir < 0 ? "short" : "both",
+        };
+        const lane = newLane(0, null, baseVariant, `${symbol}|${indication}|${bracket.range}|${tags.direction}`, gates[0]!.window, tags);
+        const row = { lane, bracket };
+        if (dir >= 0) long.push(row);
+        if (dir <= 0) short.push(row);
+        laneStats[0]!.push(lane);
+        acc[0]!.lanes++;
+      }
+      return { indication, long, short, signal: signals.get(indication)! };
+    });
 
-    const settle = (lane: Lane, leg: Leg, exit: number, bar: number) => {
+    const settle = (lane: Lane, leg: Leg, exit: number, t: number) => {
       const pnl = closePnl(leg.side, leg.entry, exit, leg.qty, cost);
       pushResult(lane, pnl);
-      const g = gates[lane.stage]!;
+      const pause = lane.variant.pause;
+      if (pause) {
+        const rule = leg.side > 0 ? pause.long : pause.short;
+        const bars = pnl > 0 ? rule.win : pnl < 0 ? rule.loss : 0;
+        if (bars > 0) {
+          if (leg.side > 0) lane.pauseLong = t + 1 + bars; else lane.pauseShort = t + 1 + bars;
+        }
+      }
       const was = lane.valid;
-      lane.valid = gate(lane, g, notional);
+      lane.valid = gate(lane, gates[lane.stage]!, notional);
       if (lane.valid && !was) {
         if (!lane.everValid) { lane.everValid = true; acc[lane.stage]!.everValid++; }
         if (lane.stage < last && !lane.children) {
           const next = stages[lane.stage + 1]!;
           const kids = next.variants!.map((v) =>
-            newLane(lane.stage + 1, lane, v, `${lane.label} > ${next.name}:${v.key}`, gates[lane.stage + 1]!.window));
+            newLane(lane.stage + 1, lane, v, `${lane.label} > ${next.name}:${v.key}`, gates[lane.stage + 1]!.window, lane.tags));
           lane.children = kids;
           acc[lane.stage + 1]!.lanes += kids.length;
           for (const kid of kids) laneStats[lane.stage + 1]!.push(kid);
         }
       }
-      opts.trace?.({ lane: lane.label, stage: lane.stage, key: leg.key, active: leg.active, pnl, bar, valid: lane.valid });
-      if (leg.active && bar >= liveFrom) {
-        acc[lane.stage]!.closes.push({ bar, pnl });
+      opts.trace?.({ lane: lane.label, stage: lane.stage, key: leg.key, active: leg.active, pnl, bar: t, valid: lane.valid });
+      if (leg.active && t >= liveFrom) {
+        acc[lane.stage]!.closes.push({ bar: t, pnl });
+        add(variantAgg(lane.stage, lane.variant.key), pnl);
         if (lane.stage === last) {
-          const prior = book.get(`${symbol}|${leg.key}`);
-          if (!prior || leg.score > prior.score) book.set(`${symbol}|${leg.key}`, { score: leg.score, bar, pnl, symbol });
+          const id = `${symbol}|${leg.key}`;
+          const prior = book.get(id);
+          if (!prior || leg.score > prior.score) book.set(id, { score: leg.score, bar: t, pnl, symbol, lane });
         }
       }
     };
@@ -363,12 +478,22 @@ export function runStages(
       const bar = slice[t]!;
       // Stage 0 entries: signal on the prior closed bar, fill at this open, one leg per lane.
       for (const group of base) {
-        const side = group.signals[t - 1] as Side | 0;
+        const side = group.signal[t - 1] as Side | 0;
         if (!side) continue;
-        for (const { lane, tpAtr, slOfTp } of group.lanes) {
+        const key = `${t}|${side}`;
+        for (const { lane, bracket } of side > 0 ? group.long : group.short) {
           if (lane.legs.length) continue;
-          const tpDist = targetDistance(tpAtr, atr[t - 1] ?? 0, bar.o, cost, 0);
-          open(lane, { side, price: bar.o, tpDist, slDist: tpDist * slOfTp, key: `${t}|${side}` });
+          let tpDist: number, slDist: number, hold: number;
+          if ("tpPct" in bracket) {
+            tpDist = bar.o * bracket.tpPct;
+            slDist = bar.o * bracket.slPct;
+            hold = Math.max(1, Math.ceil((bracket.holdMin * 60_000) / step));
+          } else {
+            tpDist = targetDistance(bracket.tpAtr, atr[t - 1] ?? 0, bar.o, cost, 0);
+            slDist = tpDist * bracket.slOfTp;
+            hold = atrHold;
+          }
+          open(lane, { side, price: bar.o, tpDist, slDist, hold, key }, t);
         }
       }
       for (let s = 0; s < stages.length; s++) {
@@ -384,7 +509,9 @@ export function runStages(
     }
     for (let s = 0; s < stages.length; s++) {
       for (const lane of laneStats[s]!) {
-        if (lane.valid) acc[s]!.validEnd++;
+        const row = variantAgg(s, lane.variant.key);
+        row.lanes++;
+        if (lane.valid) { acc[s]!.validEnd++; row.valid++; }
         acc[s]!.entries += lane.entriesIn;
       }
       const kept = laneStats[s]!.filter((l) => l.closes > 0).sort((x, y) => y.net - x.net).slice(0, topLanes);
@@ -406,21 +533,34 @@ export function runStages(
       net: r.net,
       pf: r.pf,
       drawdown: r.drawdown,
+      variants: Object.fromEntries([...acc[k]!.variants].map(([key, a]) => [key, { ...rollup(a), lanes: a.lanes, validAtEnd: a.valid }])),
       top: top.map((l) => ({ lane: l.label, pf: l.pf, net: l.net, drawdown: l.dd, closes: l.closes })),
     };
   });
-  const bookRows = [...book.values()].map((r) => ({ bar: r.bar, pnl: r.pnl, symbol: r.symbol }));
+  const bookRows = [...book.values()];
   const b = roll(bookRows);
   const bookBySymbol: Record<string, { trades: number; net: number }> = {};
+  const groups: Record<string, Map<string, Agg>> = {};
+  const bump = (dimension: string, key: string, pnl: number) => {
+    const m = (groups[dimension] ??= new Map());
+    let a = m.get(key);
+    if (!a) m.set(key, (a = newAgg()));
+    add(a, pnl);
+  };
   for (const r of bookRows) {
     const row = (bookBySymbol[r.symbol] ??= { trades: 0, net: 0 });
     row.trades++;
     row.net += r.pnl;
+    bump("indication", r.lane.tags.indication, r.pnl);
+    bump("range", r.lane.tags.range, r.pnl);
+    bump("direction", r.lane.tags.direction, r.pnl);
+    for (let l: Lane | null = r.lane; l && l.stage > 0; l = l.parent) bump(`stage:${stages[l.stage]!.name}`, l.variant.key, r.pnl);
   }
   return {
     interval, hours, preHours, symbols, stages: summaries,
     book: { trades: b.trades, net: b.net, pf: b.pf, drawdown: b.drawdown, wins: b.wins },
     bookBySymbol,
+    bookBreakdown: Object.fromEntries(Object.entries(groups).map(([d, m]) => [d, Object.fromEntries([...m].map(([k, a]) => [k, rollup(a)]))])),
     gates: stages.map((s, k) => ({ name: s.name, ...gates[k]! })),
     ms: performance.now() - began,
   };
