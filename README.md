@@ -72,6 +72,35 @@ The 1m and 5m presets start with no indications enabled: none of the 14 individu
 
 Use `--independent-indications --strategies none` to show a separate portfolio for every enabled indication, with one qualified configuration selected per market and indication. The portfolios overlap and must not be added together. `--selected-only` avoids replaying nonselected configurations and preserves the selected portfolio result. `--reselect-hours 24` requalifies using only the preceding prehistory at each 24-hour boundary, and closes open replay positions at that boundary; `--reselect-hours 0` freezes the original preselection for the full replay. Daily reselection is a replay model: the paper desk reevaluates continuously and does not automatically flatten positions every 24 hours. Paper and exchange execution therefore need separate forward validation.
 
+### Staged lanes
+
+Stable reference with rules and tests: [docs/STAGES.md](docs/STAGES.md).
+
+`src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported).
+
+- **Base** owns one lane per indication, bracket and direction. Brackets are the ATR short and wide grids plus the fixed-percent Tick, Scalp, Micro, Low-Range, Minimal and Short ranges with minute holds. Long and short lanes are independent. A lane that has fewer results than its minimum sample count is not evaluated.
+- **Validation** runs after every close on the lane's last N results: minimum samples, positive net, lifetime and last-N PF, drawdown cap (fraction of one notional), a non-losing recent run and, optionally, a significance test (`minZ`) and PF inheritance from the parent.
+- **New sets start fresh.** The first time a lane is valid it creates its own set of lanes for the next stage. The set starts from new: it takes the lane's open positions that were opened while the lane was valid, then every later entry the lane opens while valid, and evaluates only its own closed positions. Each lane in the set validates and spawns the next set the same way. `seed: "evals"` instead starts a set from the lane's last-N evals. Every stage needs a minimum PF above 1.
+- **Main** evaluates the short range of 10 results; Base and Real use 50.
+- **Pauses** keep a lane out of the market for a number of bars after a win or a loss, independently per direction. Real offers pause variants together with loss throttle and hold limits.
+- The report lists lane counts and overlapping active results per stage, the PF each lane showed at entry against the realized PF, and a book that keeps one final-stage lane per entry (highest PF at entry). The book is also split by indication, bracket, direction and the variant chosen at each stage.
+
+Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) on seven days of 1m candles for eight symbols, with 1m, 5m and 15m intervals and 1h, 6h and 24h holdouts, selected PF floor 1.2, `minZ` 2 and a 3x round-trip-cost floor on targets. Those are the defaults. They cut holdout losses in every scenario but did not make the holdouts profitable.
+
+Evidence from 40 liquid USDT perpetuals over 30 days of 15m candles (December 2026). Each validation uses only closed positions, and a lane below its sample minimum is invalid (the audit test recomputes this independently):
+
+- No indication, bracket and direction group held PF 1.15 or better in all three 10-day thirds: 0 of 3,360 at 0.14% round-trip cost and 0 of 3,360 at 0.06%. Without costs several families were above 1, so the indications carry some direction, but less than the cost of a taker round trip.
+- Over a 26-day holdout, lanes validated at PF 2.7 realized 0.70 at Base, 0.56 at Main and 0.62 at Real. The book realized 0.70 over 1,843 trades. Stricter gates reduce trades without lifting realized PF.
+
+A test plants a persistent edge in synthetic candles: there the realized PF stays above 1.4 at Base, Main and Real with hundreds of orders, and with no planted edge no orders reach the book. The stages carry a validated lane forward correctly, but validation on recent results does not predict the next results for these indications, so a high PF does not persist out of sample. A source with persistent edge, or lower execution costs, is required before the stages can hold a high PF with many orders.
+
+```sh
+node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m
+node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json --intervals 1m,5m,15m --holds 1,6,24
+```
+
+The pre window warms every stage and only closes in the holdout are reported. Open legs settle at the last close.
+
 Run the offline post-Base replay on a directory of closed 1-minute `SYMBOL-USDT.json` OHLCV arrays. Pass a UTC cutoff for each 24-hour holdout. The report includes every fixed bracket with settled outcomes after its own directional Base gate. [The candidate manifest](examples/post-base-performing-configs.json) records the exact markets, sides, ranges, indication parameters, brackets, Base rules and fold results.
 
 ```bash
