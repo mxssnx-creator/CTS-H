@@ -129,6 +129,11 @@ export type StageOpts = {
   topLanes?: number;
   /** Bracket families for Base: ATR-scaled ("atr") and fixed-percent Micro/Minimal/Short/Low-Range/Tick/Scalp ("micro"). */
   ranges?: readonly ("atr" | "micro")[];
+  /**
+   * How a new set starts. "fresh" (default): from new, with the parent's active-valid open positions and
+   * later active entries only. "evals": seeded with the parent's last-N evals.
+   */
+  seed?: "fresh" | "evals";
   /** Replace the Base bracket grid entirely (ranges is then ignored). */
   brackets?: readonly BaseBracket[];
   /** "split" gives every direction its own lanes; "both" lets one lane trade either direction. */
@@ -157,6 +162,8 @@ type Leg = {
   active: boolean;
   score: number;
   key: string;
+  b: Bracket;
+  i: number;
 };
 
 type Lane = {
@@ -394,7 +401,10 @@ export function runStages(
   if (!stages.length) throw new Error("At least one stage is required.");
   stages.forEach((s, k) => {
     if (k > 0 && !s.variants?.length) throw new Error(`Stage ${s.name} needs variants.`);
+    if (!(s.minPf > 1)) throw new Error(`Stage ${s.name} needs a minimum PF above 1.`);
+    if (!(s.minSamples >= 1)) throw new Error(`Stage ${s.name} needs at least one sample.`);
   });
+  const seed = opts.seed ?? "fresh";
   const last = stages.length - 1;
   const gates = stages.map((s) => ({
     minPf: s.minPf, maxDrawdown: s.maxDrawdown, minSamples: s.minSamples, window: Math.max(1, s.window ?? LASTN.eval),
@@ -456,7 +466,7 @@ export function runStages(
         side: b.side, entry: b.price, tp, sl,
         qty: stopCappedQty(planned, b.price, b.slDist, cost, v.throttle ? b.side : 0),
         hold: 0, maxHold: Math.max(1, Math.ceil(b.hold * v.holdMul)), favorable: b.price,
-        active, score: lane.pf, key: b.key,
+        active, score: lane.pf, key: b.key, b, i: t,
       });
       touch(lane);
       if (active && lane.children) for (const child of lane.children) open(child, b, t);
@@ -510,7 +520,13 @@ export function runStages(
       lane.children = kids;
       acc[lane.stage + 1]!.lanes += kids.length;
       for (const kid of kids) laneStats[lane.stage + 1]!.push(kid);
-      replay(kids, lane.recent.slice(), t - 1);
+      // Fresh set: no prior evals. It takes the lane's open positions that were opened while the lane was
+      // valid (fast-forwarded to now), then every later active entry, and evaluates from new.
+      // seed "evals" instead starts the set from the lane's last-N evals.
+      const entries = seed === "evals"
+        ? lane.recent.slice()
+        : lane.legs.filter((leg) => leg.active).map((leg) => ({ b: leg.b, i: leg.i })).sort((x, y) => x.i - y.i);
+      replay(kids, entries, t - 1);
     };
 
     const settle = (lane: Lane, leg: Leg, exit: number, t: number) => {

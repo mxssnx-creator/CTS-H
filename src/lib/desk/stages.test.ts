@@ -60,33 +60,83 @@ test("single stage and fast", () => {
   assert.ok(Date.now() - t0 < 5000);
 });
 
-test("a new set starts from the parent's validated last-N evals, then continues with active entries", () => {
-  const rows: { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number; valid: boolean }[] = [];
+type Row = { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number; valid: boolean };
+const byLaneOf = (rows: Row[]) => {
+  const m = new Map<string, Row[]>();
+  for (const row of rows) (m.get(row.lane) ?? m.set(row.lane, []).get(row.lane)!).push(row);
+  return m;
+};
+
+test("fresh sets: each new set processes exactly its lane's active-valid positions and evaluates from new", () => {
+  const rows: Row[] = [];
   runStages(books.slice(0, 1), { trace: (row) => rows.push(row) });
-  const byLane = new Map<string, typeof rows>();
-  for (const row of rows) (byLane.get(row.lane) ?? byLane.set(row.lane, []).get(row.lane)!).push(row);
-  const entryBar = (key: string) => Number(key.split("|")[0]);
+  const byLane = byLaneOf(rows);
   let checked = 0;
   for (const [label, closes] of byLane) {
     const sep = label.lastIndexOf(" > ");
     if (sep < 0) continue;
     const parent = byLane.get(label.slice(0, sep));
     assert.ok(parent, "a child lane never exists without a parent lane");
-    const parentKeys = new Set(parent.map((r) => r.key));
-    for (const r of closes) assert.ok(parentKeys.has(r.key), "children only ever see the parent's entries");
-    const firstValid = parent.find((r) => r.valid);
-    assert.ok(firstValid, "a set exists only below a lane that was valid");
-    if (!label.includes("|pause")) {
-      const parentActive = parent.filter((r) => r.active).map((r) => r.key);
-      const received = new Set(closes.map((r) => r.key));
-      for (const key of parentActive) assert.ok(received.has(key), `${label} misses an active entry`);
-    }
-    // Seeded evals: the child holds results for entries opened before its parent first validated.
-    assert.ok(closes.some((r) => entryBar(r.key) <= firstValid.bar), `${label} was not seeded`);
+    assert.ok(parent.some((r) => r.valid), "a set exists only below a lane that was valid");
+    const parentActive = new Set(parent.filter((r) => r.active).map((r) => r.key));
+    const received = new Set(closes.map((r) => r.key));
+    for (const key of received) assert.ok(parentActive.has(key), `${label} processed a non-validated entry`);
+    if (!label.includes("|pause")) for (const key of parentActive) assert.ok(received.has(key), `${label} missed an active entry`);
+    // From new: the set's own first evaluations start with zero history, so it is not valid before minSamples closes.
+    const stage = DEFAULT_STAGES[closes[0]!.stage]!;
+    closes.slice(0, stage.minSamples - 1).forEach((r) => assert.equal(r.valid, false));
     checked++;
   }
   assert.ok(checked > 0, "expected at least one child lane to be exercised");
   assert.ok(rows.filter((r) => r.stage === 0).some((r) => !r.active), "Base also evaluates entries while not yet valid");
+});
+
+test("seed 'evals' starts a new set from the lane's last-N evals", () => {
+  const rows: Row[] = [];
+  runStages(books.slice(0, 1), { seed: "evals", trace: (row) => rows.push(row) });
+  const byLane = byLaneOf(rows);
+  const entryBar = (key: string) => Number(key.split("|")[0]);
+  let seeded = 0;
+  for (const [label, closes] of byLane) {
+    const sep = label.lastIndexOf(" > ");
+    if (sep < 0) continue;
+    const firstValid = byLane.get(label.slice(0, sep))!.find((r) => r.valid)!;
+    if (closes.some((r) => entryBar(r.key) <= firstValid.bar)) seeded++;
+  }
+  assert.ok(seeded > 0);
+});
+
+test("every stage requires a minimum PF above 1", () => {
+  assert.throws(() => runStages(books, { stages: DEFAULT_STAGES.map((s) => ({ ...s, minPf: 1 })) }), /above 1/);
+});
+
+function planted(n: number, seed: number, edge: number): Bar[] {
+  let x = seed >>> 0;
+  const rnd = () => (x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const out: Bar[] = [];
+  let px = 100, drift = 0, left = 0;
+  for (let i = 0; i < n; i++) {
+    const o = px;
+    let move = (rnd() - 0.5) * 0.004 * px;
+    if (left > 0) { move += drift; left--; }
+    else if (rnd() < 0.06) { const s = rnd() < 0.5 ? 1 : -1; move = s * 0.006 * px; drift = s * edge * px; left = 8; }
+    const c = o + move;
+    out.push({ t: 1_700_000_000_000 + i * 900_000, o, h: Math.max(o, c) + 0.0008 * px, l: Math.min(o, c) - 0.0008 * px, c, v: 100, closed: true });
+    px = c;
+  }
+  return out;
+}
+
+test("a real edge keeps PF high through every stage with many orders; no edge yields no orders", () => {
+  const edge = Array.from({ length: 6 }, (_, k) => ({ symbol: `E${k}-USDT`, bars: planted(22 + 288 + 960, k + 11, 0.0012) }));
+  const r = runStages(edge, { interval: "15m", hours: 240, preHours: 72, indications: ["move"] });
+  for (const s of r.stages) {
+    assert.ok(s.activeCloses > 100, `${s.stage} closes ${s.activeCloses}`);
+    assert.ok(s.pf > 1.25, `${s.stage} realized PF ${s.pf}`);
+  }
+  assert.ok(r.book.trades > 100 && r.book.pf > 1.25, `book ${r.book.trades} ${r.book.pf}`);
+  const flat = Array.from({ length: 6 }, (_, k) => ({ symbol: `N${k}-USDT`, bars: planted(22 + 288 + 960, k + 11, 0) }));
+  assert.equal(runStages(flat, { interval: "15m", hours: 240, preHours: 72, indications: ["move"] }).book.trades, 0);
 });
 
 test("lanes below the minimum sample count are not evaluated", () => {
