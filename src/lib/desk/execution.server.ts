@@ -352,12 +352,12 @@ function orderParams(ticket: Ticket, risk: Risk): Record<string, string> {
     else base.reduceOnly = "true";
     return base;
   }
-  const bracket = (type: string, stopPrice: number) =>
-    JSON.stringify({ type, stopPrice, workingType: "CONTRACT_PRICE" });
+  const bracket = (type: string, stopPrice: number, workingType: string) =>
+    JSON.stringify({ type, stopPrice, workingType });
   return {
     ...base,
-    stopLoss: bracket("STOP_MARKET", ticket.bracket.stop),
-    takeProfit: bracket("TAKE_PROFIT_MARKET", ticket.bracket.target),
+    stopLoss: bracket(CONTROL_TYPES.stop, ticket.bracket.stop, CONTROL_WORKING.stop),
+    takeProfit: bracket(CONTROL_TYPES.target, ticket.bracket.target, CONTROL_WORKING.target),
   };
 }
 
@@ -493,6 +493,8 @@ export async function sendBatch(
 
 type ControlKind = "stop" | "target";
 const CONTROL_TYPES = { stop: "STOP_MARKET", target: "TAKE_PROFIT_MARKET" } as const;
+// BingX reports a take-profit with MARK_PRICE even when CONTRACT_PRICE is sent, so each kind uses the value the venue keeps.
+const CONTROL_WORKING = { stop: "CONTRACT_PRICE", target: "MARK_PRICE" } as const;
 const CONTROL_KINDS = ["stop", "target"] as const;
 const CONTROL_ID = { stop: "stopId", target: "targetId" } as const;
 const OVERALL = { stop: "stopOverall", target: "targetOverall" } as const;
@@ -543,7 +545,7 @@ function activeControl(
       (status &&
         !["NEW", "PENDING", "PARTIALLYFILLED", "PARTIALLY_FILLED"].includes(String(status))) ||
       !controlIdentity(row, ticket, kind, positionId) ||
-      row.workingType !== "CONTRACT_PRICE" ||
+      row.workingType !== CONTROL_WORKING[kind] ||
       !near(Number(row.stopPrice), at)
     )
       return false;
@@ -962,7 +964,7 @@ export async function protect(
     positionSide,
     type: CONTROL_TYPES[kind],
     stopPrice: wireDecimal(trigger),
-    workingType: "CONTRACT_PRICE",
+    workingType: CONTROL_WORKING[kind],
     quantity: wireDecimal(Math.min(amount, remaining)),
     ...(ticket.risk.hedge ? { positionId } : {}),
     ...(overall ? { closePosition: "true" } : ticket.risk.hedge ? {} : { reduceOnly: "true" }),
