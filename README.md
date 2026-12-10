@@ -74,6 +74,8 @@ Use `--independent-indications --strategies none` to show a separate portfolio f
 
 ### Staged lanes
 
+Stable reference with rules and tests: [docs/STAGES.md](docs/STAGES.md).
+
 `src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported).
 
 - **Base** owns one lane per indication, bracket and direction. Brackets are the ATR short and wide grids plus the fixed-percent Tick, Scalp, Micro, Low-Range, Minimal and Short ranges with minute holds. Long and short lanes are independent. A lane that has fewer results than its minimum sample count is not evaluated.

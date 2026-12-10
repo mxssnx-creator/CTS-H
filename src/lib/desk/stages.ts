@@ -5,11 +5,11 @@ import {
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "./intervals.ts";
 import { protectiveStop, sizeAfterLosses, targetDistance, type Coordination, type TrailRules } from "./management.ts";
 import { closePnl, positionNotional, stopCappedQty } from "./math.ts";
-import { atrSeries, buildSeries, exitOnBar, REPLAY_WARMUP_BARS, signalAt, type Bar, type Side } from "./process.ts";
+import { buildSeries, exitOnBar, REPLAY_WARMUP_BARS, signalAt, type Bar, type Side } from "./process.ts";
 import { defaultForInterval } from "./strategies.ts";
 
 /**
- * Staged lane pipeline.
+ * Staged lane pipeline. Stable reference: docs/STAGES.md (v1.0.0).
  *
  *   Base  one lane per position configuration (indication x bracket). Every lane evaluates every
  *         entry it sees, continuously, on closed bars.
@@ -23,6 +23,9 @@ import { defaultForInterval } from "./strategies.ts";
  * Work is event driven: lanes without an open leg cost nothing, children exist only below lanes that
  * were valid, and signals are computed once per symbol and indication.
  */
+
+/** Version of the staged lane semantics in docs/STAGES.md. */
+export const STAGES_VERSION = "1.0.0";
 
 export type Variant = {
   key: string;
@@ -337,9 +340,10 @@ export const MICRO_RANGES = [
   { range: "Short", tpPct: 0.012, slPct: 0.009, holdMin: 60 },
 ] as const;
 
-export type BaseBracket =
-  | { range: string; tpAtr: number; slOfTp: number }
-  | { range: string; tpPct: number; slPct: number; holdMin: number };
+export type AtrBracket = { range: string; tpAtr: number; slOfTp: number };
+export type PctBracket = { range: string; tpPct: number; slPct: number; holdMin: number };
+export type BaseBracket = AtrBracket | PctBracket;
+const isPct = (b: BaseBracket): b is PctBracket => "tpPct" in b;
 
 export function stageBaseConfigs(
   interval: CandleInterval,
@@ -504,7 +508,7 @@ export function runStages(
             for (const kid of kids) open(kid, entries[e]!.b, b, true);
             e++;
           }
-          step(b, from, false);
+          stepBar(b, from, false);
         }
       }
       for (let s = from; s < busy.length; s++) for (const lane of busy[s]!) outer[s]!.push(lane);
@@ -579,7 +583,7 @@ export function runStages(
       legs.length = w;
     };
 
-    function step(t: number, from: number, settleAll: boolean) {
+    function stepBar(t: number, from: number, settleAll: boolean) {
       const bar = slice[t]!;
       for (let s = from; s < stages.length; s++) {
         const list = busy[s]!;
@@ -604,7 +608,7 @@ export function runStages(
         for (const { lane, bracket } of side > 0 ? group.long : group.short) {
           if (lane.legs.length) continue;
           let tpDist: number, slDist: number, hold: number;
-          if ("tpPct" in bracket) {
+          if (isPct(bracket)) {
             tpDist = bar.o * bracket.tpPct;
             slDist = bar.o * bracket.slPct;
             hold = Math.max(1, Math.ceil((bracket.holdMin * 60_000) / step));
@@ -617,7 +621,7 @@ export function runStages(
           open(lane, { side, price: bar.o, tpDist, slDist, hold, key }, t);
         }
       }
-      step(t, 0, t === end);
+      stepBar(t, 0, t === end);
     }
     for (let s = 0; s < stages.length; s++) {
       for (const lane of laneStats[s]!) {
