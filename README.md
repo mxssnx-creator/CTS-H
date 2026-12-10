@@ -74,13 +74,20 @@ Use `--independent-indications --strategies none` to show a separate portfolio f
 
 ### Staged lanes
 
-`src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported). Base owns one lane per position configuration (indication and bracket) and evaluates every entry on closed bars. After each close a lane re-gates on its last N results (`LASTN.eval`): minimum samples, positive net, minimum PF and maximum drawdown (as a fraction of one position notional). The first time a lane is valid it creates its own set of child lanes for the next stage, one per variant. Children receive only the lane's active entries, meaning entries it opened while valid. They re-simulate those entries with their own management (Main: fixed, break-even and ATR trail variants; Real: loss throttle and hold limit), gate on their own last N, and spawn their own children in turn. The final report lists each stage's lane counts and overlapping active results, plus a deduplicated book that keeps one final-stage lane per entry, chosen by PF at entry time.
+`src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported).
 
-Work is event driven: only lanes with an open leg are visited, signals are computed once per symbol and indication, and child sets exist only below lanes that were valid. Eight symbols with about 9,300 Base lanes run in under a second.
+- **Base** owns one lane per indication, bracket and direction. Brackets are the ATR short and wide grids plus the fixed-percent Tick, Scalp, Micro, Low-Range, Minimal and Short ranges with minute holds. Long and short lanes are independent. A lane that has fewer results than its minimum sample count is not evaluated.
+- **Validation** runs after every close on the lane's last N results: minimum samples, positive net, lifetime and last-N PF, drawdown cap (fraction of one notional), a non-losing recent run and, optionally, a significance test (`minZ`) and PF inheritance from the parent.
+- **New sets continue from validation.** The first time a lane is valid it creates its own set of lanes for the next stage. The set starts from the lane's last-N evals, the entries that validated it, replayed under each variant's management, so its PF is known immediately. From then on it receives only the lane's active entries (opened while the lane was valid). Each lane in the set validates and spawns the next set the same way.
+- **Main** evaluates the short range of 10 results; Base and Real use 50.
+- **Pauses** keep a lane out of the market for a number of bars after a win or a loss, independently per direction. Real offers pause variants together with loss throttle and hold limits.
+- The report lists lane counts and overlapping active results per stage, the PF each lane showed at entry against the realized PF, and a book that keeps one final-stage lane per entry (highest PF at entry). The book is also split by indication, bracket, direction and the variant chosen at each stage.
+
+Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) on seven days of 1m candles for eight symbols, with 1m, 5m and 15m intervals and 1h, 6h and 24h holdouts, selected PF floor 1.2, `minZ` 2 and a 3x round-trip-cost floor on targets. Those are the defaults. They cut holdout losses in every scenario but did not make this week's holdouts profitable: the whole lane universe realized PF of about 0.66 after costs. Treat the stages as a filter that keeps weak lanes out, not as evidence of edge.
 
 ```sh
-node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m \
-  --min-pf 1.2 --max-dd 0.04 --window 50
+node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m
+node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json --intervals 1m,5m,15m --holds 1,6,24
 ```
 
 The pre window warms every stage and only closes in the holdout are reported. Open legs settle at the last close.

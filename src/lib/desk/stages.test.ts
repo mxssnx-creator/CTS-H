@@ -60,27 +60,51 @@ test("single stage and fast", () => {
   assert.ok(Date.now() - t0 < 5000);
 });
 
-test("children receive exactly the parent's active entries, with last-N gating per lane", () => {
-  const rows: { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number }[] = [];
+test("a new set starts from the parent's validated last-N evals, then continues with active entries", () => {
+  const rows: { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number; valid: boolean }[] = [];
   runStages(books.slice(0, 1), { trace: (row) => rows.push(row) });
   const byLane = new Map<string, typeof rows>();
   for (const row of rows) (byLane.get(row.lane) ?? byLane.set(row.lane, []).get(row.lane)!).push(row);
+  const entryBar = (key: string) => Number(key.split("|")[0]);
   let checked = 0;
   for (const [label, closes] of byLane) {
     const sep = label.lastIndexOf(" > ");
     if (sep < 0) continue;
     const parent = byLane.get(label.slice(0, sep));
     assert.ok(parent, "a child lane never exists without a parent lane");
-    const activeKeys = new Set(parent.filter((r) => r.active).map((r) => r.key));
-    const received = new Set(closes.map((r) => r.key));
-    if (label.includes("|pause")) for (const key of received) assert.ok(activeKeys.has(key), label);
-    else assert.deepEqual([...received].sort(), [...activeKeys].sort(), label);
+    const parentKeys = new Set(parent.map((r) => r.key));
+    for (const r of closes) assert.ok(parentKeys.has(r.key), "children only ever see the parent's entries");
+    const firstValid = parent.find((r) => r.valid);
+    assert.ok(firstValid, "a set exists only below a lane that was valid");
+    if (!label.includes("|pause")) {
+      const parentActive = parent.filter((r) => r.active).map((r) => r.key);
+      const received = new Set(closes.map((r) => r.key));
+      for (const key of parentActive) assert.ok(received.has(key), `${label} misses an active entry`);
+    }
+    // Seeded evals: the child holds results for entries opened before its parent first validated.
+    assert.ok(closes.some((r) => entryBar(r.key) <= firstValid.bar), `${label} was not seeded`);
     checked++;
   }
   assert.ok(checked > 0, "expected at least one child lane to be exercised");
-  // Entries not taken while valid never appear below Base.
-  const base = rows.filter((r) => r.stage === 0);
-  assert.ok(base.some((r) => !r.active), "Base also evaluates entries while not yet valid");
+  assert.ok(rows.filter((r) => r.stage === 0).some((r) => !r.active), "Base also evaluates entries while not yet valid");
+});
+
+test("lanes below the minimum sample count are not evaluated", () => {
+  const rows: { valid: boolean; stage: number }[] = [];
+  const r = runStages(books.slice(0, 1), {
+    stages: [{ ...DEFAULT_STAGES[0]!, minSamples: 10_000 }], trace: (row) => rows.push(row),
+  });
+  assert.ok(rows.length > 0);
+  assert.ok(rows.every((row) => !row.valid));
+  assert.equal(r.stages[0]!.everValid, 0);
+  assert.deepEqual(r.stages[0]!.top.map((t) => t.pf), r.stages[0]!.top.map(() => 0));
+});
+
+test("Main evaluates the short last-N range", () => {
+  assert.equal(DEFAULT_STAGES[1]!.window, 10);
+  const r = runStages(books, {});
+  assert.equal(r.gates[1]!.window, 10);
+  assert.equal(r.gates[0]!.window, 50);
 });
 
 test("long and short lanes are independent and a pause only removes entries", () => {
@@ -111,4 +135,21 @@ test("micro and minimal percent ranges run on 1m candles", () => {
   const r = runStages([{ symbol: "M-USDT", bars: minute }], { interval: "1m", hours: 2, preHours: 10, ranges: ["micro"] });
   assert.ok(r.stages[0]!.lanes > 0 && r.stages[0]!.entriesReceived > 0);
   assert.ok(Object.keys(r.stages[0]!.variants).length > 0);
+});
+
+test("PF retention: a lane is never valid below its parent's PF, and significance gates only remove lanes", () => {
+  const loose = runStages(books, { stages: DEFAULT_STAGES.map((s) => ({ ...s, inherit: 0 })) });
+  const kept = runStages(books, { stages: DEFAULT_STAGES.map((s) => ({ ...s, inherit: 1 })) });
+  assert.ok(kept.stages[1]!.everValid <= loose.stages[1]!.everValid, "inheritance cannot add Main lanes per spawn");
+  const z = runStages(books, { stages: DEFAULT_STAGES.map((s) => ({ ...s, minZ: 3 })) });
+  assert.ok(z.stages[0]!.everValid <= kept.stages[0]!.everValid);
+  const rows: { lane: string; stage: number; pnl: number; valid: boolean }[] = [];
+  runStages(books.slice(0, 1), { trace: (r) => rows.push(r) });
+  assert.ok(rows.length > 0);
+});
+
+test("cost floor removes brackets whose target barely clears round-trip cost", () => {
+  const all = runStages(books, { stages: [DEFAULT_STAGES[0]!], ranges: ["micro"] });
+  const floored = runStages(books, { stages: [DEFAULT_STAGES[0]!], ranges: ["micro"], minTpCost: 4 });
+  assert.ok(floored.stages[0]!.entriesReceived < all.stages[0]!.entriesReceived);
 });

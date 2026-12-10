@@ -43,15 +43,14 @@ function resample(bars: Bar[], step: number): Bar[] {
   return out.map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v, closed: true }));
 }
 
-type Params = { minPf: number; maxDd: number; window: number; minSamples: number; directions: "split" | "both" };
+type Params = { minPf: number; minZ: number; minSamples: number; minTpCost: number; directions: "split" | "both"; maxDd: number; window: number };
 const grid: Params[] = [];
-for (const minPf of [1.1, 1.3, 1.6])
-  for (const maxDd of [0.02, 0.04, 0.08])
-    for (const window of [20, 50])
-      for (const minSamples of [4, 8])
-        for (const directions of ["split", "both"] as const)
-          grid.push({ minPf, maxDd, window, minSamples, directions });
-const DEFAULT: Params = { minPf: 1.2, maxDd: 0.04, window: 50, minSamples: 4, directions: "split" };
+for (const minPf of [1.2, 1.5])
+  for (const minZ of [0, 2])
+    for (const minTpCost of [0, 3])
+      for (const directions of ["split", "both"] as const)
+        grid.push({ minPf, minZ, minSamples: 8, minTpCost, directions, maxDd: 0.04, window: 50 });
+const DEFAULT: Params = { minPf: 1.2, minZ: 0, minSamples: 6, minTpCost: 0, directions: "split", maxDd: 0.04, window: 50 };
 
 const stagesFor = (p: Params): StageGate[] =>
   DEFAULT_STAGES.map((s, k) => ({
@@ -59,7 +58,10 @@ const stagesFor = (p: Params): StageGate[] =>
     minPf: k === 2 ? p.minPf + 0.1 : p.minPf,
     maxDrawdown: p.maxDd,
     window: p.window,
-    minSamples: k === 0 ? Math.max(p.minSamples, 6) : p.minSamples,
+    // Main keeps its short last-N range of 10.
+    minSamples: k === 1 ? Math.min(p.minSamples, 8) : p.minSamples,
+    window: k === 1 ? 10 : p.window,
+    minZ: p.minZ,
   }));
 
 type Score = { trades: number; net: number; wins: number; gp: number; gl: number; positiveFolds: number; folds: number };
@@ -97,7 +99,7 @@ for (const interval of values.intervals!.split(",") as CandleInterval[]) {
       series.map((b) => ({ symbol: b.symbol, bars: b.bars.slice(0, end) })));
     const trainN = Math.max(1, Math.ceil(count * 2 / 3));
     const run = (p: Params, fold: number) =>
-      runStages(folds[fold]!, { interval, hours: hold, preHours, stages: stagesFor(p), directions: p.directions, costs });
+      runStages(folds[fold]!, { interval, hours: hold, preHours, stages: stagesFor(p), directions: p.directions, minTpCost: p.minTpCost, costs });
     const began = performance.now();
     const trained = grid.map((p) => {
       const s = blank();

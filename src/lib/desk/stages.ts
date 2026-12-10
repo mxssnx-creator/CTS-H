@@ -53,6 +53,19 @@ export type StageGate = {
   minSamples: number;
   /** Window size N; defaults to LASTN.eval. */
   window?: number;
+  /** Most recent results that must also be net positive with PF >= 1 (default 12, capped at the window). */
+  recent?: number;
+  /**
+   * PF retention. A lane's PF floor is the larger of minPf and inherit x its parent's current PF (capped at 3),
+   * so a stage can never be valid at a lower PF than the lane it was fed from. 0 disables. Default 0 (off).
+   */
+  inherit?: number;
+  /**
+   * Significance guard against selection bias: the last-N results must have mean P&L at least minZ standard
+   * errors above zero (t-statistic). With thousands of lanes some always show a high PF by chance; this scales
+   * the bar with the sample. 0 disables. Default 0.
+   */
+  minZ?: number;
   /** Variants spawned below each valid lane of the previous stage. Ignored for Base. */
   variants?: readonly Variant[];
 };
@@ -97,9 +110,10 @@ export const REAL_VARIANTS: readonly Variant[] = [1, 2].flatMap((holdMul) =>
 );
 
 export const DEFAULT_STAGES: readonly StageGate[] = [
-  { name: "Base", minPf: 1.2, maxDrawdown: 0.04, minSamples: 6 },
-  { name: "Main", minPf: 1.2, maxDrawdown: 0.04, minSamples: 4, variants: MAIN_VARIANTS },
-  { name: "Real", minPf: 1.3, maxDrawdown: 0.03, minSamples: 4, variants: REAL_VARIANTS },
+  { name: "Base", minPf: 1.2, maxDrawdown: 0.04, minSamples: 8, minZ: 2 },
+  /** Main evaluates the short last-N range (10). */
+  { name: "Main", minPf: 1.2, maxDrawdown: 0.04, minSamples: 8, window: 10, minZ: 2, variants: MAIN_VARIANTS },
+  { name: "Real", minPf: 1.3, maxDrawdown: 0.03, minSamples: 8, minZ: 2, variants: REAL_VARIANTS },
 ];
 
 export type StageOpts = {
@@ -117,6 +131,8 @@ export type StageOpts = {
   ranges?: readonly ("atr" | "micro")[];
   /** "split" gives every direction its own lanes; "both" lets one lane trade either direction. */
   directions?: "split" | "both";
+  /** Skip entries whose target distance is below this multiple of the round-trip cost. Default 3 (walk-forward optimum). */
+  minTpCost?: number;
   /** Pause applied to Base lanes (per direction). */
   basePause?: DirectionalPause;
   /** Called on every lane close; for audits and tests. */
@@ -162,6 +178,10 @@ type Lane = {
   closes: number;
   pauseLong: number;
   pauseShort: number;
+  lifeGp: number;
+  lifeGl: number;
+  /** The lane's last-N entries (the evals behind its validation); they seed the next stage's set. */
+  recent: { b: Bracket; i: number }[];
 };
 
 type Close = { bar: number; pnl: number };
@@ -172,6 +192,7 @@ type StageAcc = {
   validEnd: number;
   entries: number;
   closes: Close[];
+  scoreSum: number;
   variants: Map<string, Agg & { lanes: number; valid: number }>;
 };
 
@@ -183,6 +204,8 @@ export type StageSummary = {
   validAtEnd: number;
   entriesReceived: number;
   activeCloses: number;
+  /** Mean PF (capped at 3) the lane showed when each active entry opened; compare with the realized pf. */
+  pfAtEntry: number;
   net: number;
   pf: number;
   drawdown: number;
@@ -201,7 +224,7 @@ export type StageReport = {
   bookBySymbol: Record<string, { trades: number; net: number }>;
   /** The book split by Base indication, bracket, direction and the variant chosen at each later stage. */
   bookBreakdown: Record<string, Record<string, Rollup>>;
-  gates: Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "window">[];
+  gates: (Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "window"> & { recent: number; inherit: number; minZ: number })[];
   ms: number;
 };
 
@@ -230,7 +253,7 @@ function newLane(stage: number, parent: Lane | null, v: Variant, label: string, 
   return {
     stage, parent, variant: v, label, tags, ring: new Float64Array(window), len: 0, head: 0, legs: [],
     children: null, valid: false, busy: false, everValid: false, pf: 0, dd: 0, net: 0, entriesIn: 0, closes: 0,
-    pauseLong: -1, pauseShort: -1,
+    pauseLong: -1, pauseShort: -1, lifeGp: 0, lifeGl: 0, recent: [],
   };
 }
 
@@ -240,19 +263,36 @@ function pushResult(lane: Lane, pnl: number) {
   lane.head = (lane.head + 1) % size;
   if (lane.len < size) lane.len++;
   lane.closes++;
+  if (pnl > 0) lane.lifeGp += pnl; else lane.lifeGl -= pnl;
 }
 
-/** Re-evaluates the last-N window. O(N) per close; closes are rare compared with bars. */
-function gate(lane: Lane, g: Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples">, unit: number) {
+const PF_CAP = 3;
+
+type GateRules = Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples"> & { recent: number; inherit: number; minZ: number };
+
+/**
+ * Re-evaluates a lane after each close (O(N); closes are rare compared with bars). A lane is valid only when
+ * all of these hold: enough samples, positive net, lifetime PF and last-N PF at or above the floor, drawdown
+ * within the cap, and the most recent results not losing. The floor is lifted to the parent's PF.
+ */
+function gate(lane: Lane, g: GateRules, unit: number) {
   const { ring, len } = lane;
+  if (len < g.minSamples) {
+    lane.pf = 0;
+    lane.net = 0;
+    lane.dd = 0;
+    return false;
+  }
   const size = ring.length;
+  const recentFrom = len - Math.min(g.recent, len);
   let at = len < size ? 0 : lane.head;
-  let gp = 0, gl = 0, net = 0, peak = 0, dd = 0;
+  let gp = 0, gl = 0, net = 0, peak = 0, dd = 0, rgp = 0, rgl = 0;
   for (let k = 0; k < len; k++) {
     const pnl = ring[at]!;
     at = at + 1 === size ? 0 : at + 1;
     net += pnl;
     if (pnl > 0) gp += pnl; else gl -= pnl;
+    if (k >= recentFrom) { if (pnl > 0) rgp += pnl; else rgl -= pnl; }
     if (net > peak) peak = net;
     if (peak - net > dd) dd = peak - net;
   }
@@ -260,7 +300,22 @@ function gate(lane: Lane, g: Pick<StageGate, "minPf" | "maxDrawdown" | "minSampl
   lane.pf = pf;
   lane.net = net;
   lane.dd = dd / unit;
-  return len >= g.minSamples && net > 0 && pf >= g.minPf && lane.dd <= g.maxDrawdown;
+  const floor = Math.max(g.minPf, g.inherit > 0 && lane.parent ? Math.min(PF_CAP, lane.parent.pf) * g.inherit : 0);
+  const lifePf = lane.lifeGl < 1e-12 ? (lane.lifeGp > 1e-12 ? 4 : 0) : lane.lifeGp / lane.lifeGl;
+  const recentOk = rgp - rgl > 0 && (rgl < 1e-12 || rgp / rgl >= 1);
+  if (g.minZ > 0) {
+    const mean = net / len;
+    let ss = 0;
+    let q = len < size ? 0 : lane.head;
+    for (let k = 0; k < len; k++) {
+      const d = ring[q]! - mean;
+      ss += d * d;
+      q = q + 1 === size ? 0 : q + 1;
+    }
+    const se = Math.sqrt(ss / Math.max(1, len - 1) / len);
+    if (!(se > 0 ? mean / se >= g.minZ : mean > 0)) return false;
+  }
+  return len >= g.minSamples && net > 0 && pf >= floor && lifePf >= g.minPf && lane.dd <= g.maxDrawdown && recentOk;
 }
 
 /** Fixed-percent brackets with minute holds; the Micro, Minimal, Short and Low-Range sets match the trend/breakout study. */
@@ -340,15 +395,17 @@ export function runStages(
   const last = stages.length - 1;
   const gates = stages.map((s) => ({
     minPf: s.minPf, maxDrawdown: s.maxDrawdown, minSamples: s.minSamples, window: Math.max(1, s.window ?? LASTN.eval),
+    recent: Math.max(1, Math.min(s.recent ?? LASTN.disable, s.window ?? LASTN.eval)), inherit: s.inherit ?? 0, minZ: s.minZ ?? 0,
   }));
   const notional = positionNotional(opts.equity ?? 10_000) * (opts.volumeFactor ?? 1);
   const atrHold = opts.maxHoldBars ?? (step <= 15 * 60_000
     ? Math.ceil((defaultForInterval(interval).microHoldMinutes * 60_000) / step)
     : MAX_HOLD);
   const configs = stageBaseConfigs(interval, opts.indications, opts.ranges);
+  const minTpCost = opts.minTpCost ?? 3;
   const split = (opts.directions ?? "split") === "split";
   const baseVariant: Variant = opts.basePause ? { ...BASE_VARIANT, pause: opts.basePause } : BASE_VARIANT;
-  const acc: StageAcc[] = stages.map(() => ({ lanes: 0, everValid: 0, validEnd: 0, entries: 0, closes: [], variants: new Map() }));
+  const acc: StageAcc[] = stages.map(() => ({ lanes: 0, everValid: 0, validEnd: 0, entries: 0, closes: [], scoreSum: 0, variants: new Map() }));
   const laneStats = stages.map(() => [] as Lane[]);
   const book = new Map<string, { score: number; bar: number; pnl: number; symbol: string; lane: Lane }>();
   const tops = stages.map(() => [] as Lane[]);
@@ -368,13 +425,13 @@ export function runStages(
     const liveFrom = REPLAY_WARMUP_BARS + preLen;
     const atr = series.atr;
     const cost = opts.costs?.[symbol] ?? POSITION_RT_COST_PCT;
-    const busy: Lane[][] = stages.map(() => []);
+    let busy: Lane[][] = stages.map(() => []);
 
     const touch = (lane: Lane) => {
       if (!lane.busy) { lane.busy = true; busy[lane.stage]!.push(lane); }
     };
 
-    const open = (lane: Lane, b: Bracket, t: number) => {
+    const open = (lane: Lane, b: Bracket, t: number, seed = false) => {
       if (t < (b.side > 0 ? lane.pauseLong : lane.pauseShort)) return;
       const v = lane.variant;
       const planned = v.throttle
@@ -386,8 +443,12 @@ export function runStages(
       const tp = b.price + b.side * b.tpDist;
       const sl = b.price - b.side * b.slDist;
       if (!(tp > 0 && sl > 0)) return;
-      const active = lane.valid;
+      const active = !seed && lane.valid;
       lane.entriesIn++;
+      if (lane.stage < last) {
+        if (lane.recent.length >= lane.ring.length) lane.recent.shift();
+        lane.recent.push({ b, i: t });
+      }
       lane.legs.push({
         side: b.side, entry: b.price, tp, sl,
         qty: stopCappedQty(planned, b.price, b.slDist, cost, v.throttle ? b.side : 0),
@@ -417,6 +478,38 @@ export function runStages(
       return { indication, long, short, signal: signals.get(indication)! };
     });
 
+    // Replays `entries` through `kids` (a new set) from the first entry up to bar `upto`, running only the
+    // new set and its descendants, so the set starts with the same last-N evals that validated its parent.
+    const replay = (kids: Lane[], entries: { b: Bracket; i: number }[], upto: number) => {
+      const outer = busy;
+      busy = stages.map(() => []);
+      let e = 0;
+      const from = kids[0]!.stage;
+      if (entries.length) {
+        for (let b = entries[0]!.i; b <= upto; b++) {
+          while (e < entries.length && entries[e]!.i === b) {
+            for (const kid of kids) open(kid, entries[e]!.b, b, true);
+            e++;
+          }
+          step(b, from, false);
+        }
+      }
+      for (let s = from; s < busy.length; s++) for (const lane of busy[s]!) outer[s]!.push(lane);
+      busy = outer;
+      // Entries opened on the current bar join live; the set's own bar step follows in the main loop.
+      for (; e < entries.length; e++) for (const kid of kids) open(kid, entries[e]!.b, entries[e]!.i, true);
+    };
+
+    const spawn = (lane: Lane, t: number) => {
+      const next = stages[lane.stage + 1]!;
+      const kids = next.variants!.map((v) =>
+        newLane(lane.stage + 1, lane, v, `${lane.label} > ${next.name}:${v.key}`, gates[lane.stage + 1]!.window, lane.tags));
+      lane.children = kids;
+      acc[lane.stage + 1]!.lanes += kids.length;
+      for (const kid of kids) laneStats[lane.stage + 1]!.push(kid);
+      replay(kids, lane.recent.slice(), t - 1);
+    };
+
     const settle = (lane: Lane, leg: Leg, exit: number, t: number) => {
       const pnl = closePnl(leg.side, leg.entry, exit, leg.qty, cost);
       pushResult(lane, pnl);
@@ -432,18 +525,12 @@ export function runStages(
       lane.valid = gate(lane, gates[lane.stage]!, notional);
       if (lane.valid && !was) {
         if (!lane.everValid) { lane.everValid = true; acc[lane.stage]!.everValid++; }
-        if (lane.stage < last && !lane.children) {
-          const next = stages[lane.stage + 1]!;
-          const kids = next.variants!.map((v) =>
-            newLane(lane.stage + 1, lane, v, `${lane.label} > ${next.name}:${v.key}`, gates[lane.stage + 1]!.window, lane.tags));
-          lane.children = kids;
-          acc[lane.stage + 1]!.lanes += kids.length;
-          for (const kid of kids) laneStats[lane.stage + 1]!.push(kid);
-        }
+        if (lane.stage < last && !lane.children) spawn(lane, t);
       }
       opts.trace?.({ lane: lane.label, stage: lane.stage, key: leg.key, active: leg.active, pnl, bar: t, valid: lane.valid });
       if (leg.active && t >= liveFrom) {
         acc[lane.stage]!.closes.push({ bar: t, pnl });
+        acc[lane.stage]!.scoreSum += Math.min(leg.score, PF_CAP);
         add(variantAgg(lane.stage, lane.variant.key), pnl);
         if (lane.stage === last) {
           const id = `${symbol}|${leg.key}`;
@@ -473,6 +560,20 @@ export function runStages(
       legs.length = w;
     };
 
+    function step(t: number, from: number, settleAll: boolean) {
+      const bar = slice[t]!;
+      for (let s = from; s < stages.length; s++) {
+        const list = busy[s]!;
+        let w = 0;
+        for (let k = 0; k < list.length; k++) {
+          const lane = list[k]!;
+          advance(lane, t, bar, settleAll);
+          if (lane.legs.length) list[w++] = lane; else lane.busy = false;
+        }
+        list.length = w;
+      }
+    }
+
     const end = slice.length - 1;
     for (let t = REPLAY_WARMUP_BARS; t <= end; t++) {
       const bar = slice[t]!;
@@ -493,19 +594,11 @@ export function runStages(
             slDist = tpDist * bracket.slOfTp;
             hold = atrHold;
           }
+          if (tpDist < bar.o * cost * minTpCost) continue;
           open(lane, { side, price: bar.o, tpDist, slDist, hold, key }, t);
         }
       }
-      for (let s = 0; s < stages.length; s++) {
-        const list = busy[s]!;
-        let w = 0;
-        for (let k = 0; k < list.length; k++) {
-          const lane = list[k]!;
-          advance(lane, t, bar, t === end);
-          if (lane.legs.length) list[w++] = lane; else lane.busy = false;
-        }
-        list.length = w;
-      }
+      step(t, 0, t === end);
     }
     for (let s = 0; s < stages.length; s++) {
       for (const lane of laneStats[s]!) {
@@ -530,6 +623,7 @@ export function runStages(
       validAtEnd: acc[k]!.validEnd,
       entriesReceived: acc[k]!.entries,
       activeCloses: r.trades,
+      pfAtEntry: r.trades ? acc[k]!.scoreSum / r.trades : 0,
       net: r.net,
       pf: r.pf,
       drawdown: r.drawdown,
