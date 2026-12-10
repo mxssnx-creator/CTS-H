@@ -72,6 +72,19 @@ The 1m and 5m presets start with no indications enabled: none of the 14 individu
 
 Use `--independent-indications --strategies none` to show a separate portfolio for every enabled indication, with one qualified configuration selected per market and indication. The portfolios overlap and must not be added together. `--selected-only` avoids replaying nonselected configurations and preserves the selected portfolio result. `--reselect-hours 24` requalifies using only the preceding prehistory at each 24-hour boundary, and closes open replay positions at that boundary; `--reselect-hours 0` freezes the original preselection for the full replay. Daily reselection is a replay model: the paper desk reevaluates continuously and does not automatically flatten positions every 24 hours. Paper and exchange execution therefore need separate forward validation.
 
+### Staged lanes
+
+`src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported). Base owns one lane per position configuration (indication and bracket) and evaluates every entry on closed bars. After each close a lane re-gates on its last N results (`LASTN.eval`): minimum samples, positive net, minimum PF and maximum drawdown (as a fraction of one position notional). The first time a lane is valid it creates its own set of child lanes for the next stage, one per variant. Children receive only the lane's active entries, meaning entries it opened while valid. They re-simulate those entries with their own management (Main: fixed, break-even and ATR trail variants; Real: loss throttle and hold limit), gate on their own last N, and spawn their own children in turn. The final report lists each stage's lane counts and overlapping active results, plus a deduplicated book that keeps one final-stage lane per entry, chosen by PF at entry time.
+
+Work is event driven: only lanes with an open leg are visited, signals are computed once per symbol and indication, and child sets exist only below lanes that were valid. Eight symbols with about 9,300 Base lanes run in under a second.
+
+```sh
+node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m \
+  --min-pf 1.2 --max-dd 0.04 --window 50
+```
+
+The pre window warms every stage and only closes in the holdout are reported. Open legs settle at the last close.
+
 Run the offline post-Base replay on a directory of closed 1-minute `SYMBOL-USDT.json` OHLCV arrays. Pass a UTC cutoff for each 24-hour holdout. The report includes every fixed bracket with settled outcomes after its own directional Base gate. [The candidate manifest](examples/post-base-performing-configs.json) records the exact markets, sides, ranges, indication parameters, brackets, Base rules and fold results.
 
 ```bash
