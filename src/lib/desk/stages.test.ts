@@ -153,3 +153,39 @@ test("cost floor removes brackets whose target barely clears round-trip cost", (
   const floored = runStages(books, { stages: [DEFAULT_STAGES[0]!], ranges: ["micro"], minTpCost: 4 });
   assert.ok(floored.stages[0]!.entriesReceived < all.stages[0]!.entriesReceived);
 });
+
+test("audit: validity is recomputed from closed positions only and never with too few samples", () => {
+  const stages: StageGate[] = DEFAULT_STAGES.map((s) => ({ ...s, minZ: 0, minPf: 1.1 }));
+  const rows: { lane: string; stage: number; pnl: number; valid: boolean }[] = [];
+  runStages(books, { stages, minTpCost: 0, trace: (r) => rows.push(r) });
+  const seq = new Map<string, { stage: number; pnl: number; valid: boolean }[]>();
+  for (const r of rows) (seq.get(r.lane) ?? seq.set(r.lane, []).get(r.lane)!).push(r);
+  let audited = 0;
+  let validSeen = 0;
+  for (const [, closes] of seq) {
+    const g = stages[closes[0]!.stage]!;
+    const window = g.window ?? 50;
+    let lifeGp = 0;
+    let lifeGl = 0;
+    closes.forEach((c, k) => {
+      if (c.pnl > 0) lifeGp += c.pnl; else lifeGl -= c.pnl;
+      const last = closes.slice(Math.max(0, k + 1 - window), k + 1).map((x) => x.pnl);
+      if (last.length < g.minSamples) {
+        assert.equal(c.valid, false, "a lane with too few closed results is never valid");
+        return;
+      }
+      let gp = 0, gl = 0, net = 0;
+      for (const p of last) { net += p; if (p > 0) gp += p; else gl -= p; }
+      const pf = gl < 1e-12 ? (gp > 1e-12 ? 4 : 0) : gp / gl;
+      const lifePf = lifeGl < 1e-12 ? (lifeGp > 1e-12 ? 4 : 0) : lifeGp / lifeGl;
+      // Necessary conditions from closed results alone; the engine adds drawdown and recent-run checks.
+      if (c.valid) {
+        assert.ok(net > 0 && pf >= g.minPf && lifePf >= g.minPf, "valid implies closed-result PF and net pass");
+        validSeen++;
+      }
+      if (net <= 0 || pf < g.minPf) assert.equal(c.valid, false);
+      audited++;
+    });
+  }
+  assert.ok(audited > 100 && validSeen > 0, `audited ${audited}, valid ${validSeen}`);
+});

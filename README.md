@@ -83,7 +83,14 @@ Use `--independent-indications --strategies none` to show a separate portfolio f
 - **Pauses** keep a lane out of the market for a number of bars after a win or a loss, independently per direction. Real offers pause variants together with loss throttle and hold limits.
 - The report lists lane counts and overlapping active results per stage, the PF each lane showed at entry against the realized PF, and a book that keeps one final-stage lane per entry (highest PF at entry). The book is also split by indication, bracket, direction and the variant chosen at each stage.
 
-Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) on seven days of 1m candles for eight symbols, with 1m, 5m and 15m intervals and 1h, 6h and 24h holdouts, selected PF floor 1.2, `minZ` 2 and a 3x round-trip-cost floor on targets. Those are the defaults. They cut holdout losses in every scenario but did not make this week's holdouts profitable: the whole lane universe realized PF of about 0.66 after costs. Treat the stages as a filter that keeps weak lanes out, not as evidence of edge.
+Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) on seven days of 1m candles for eight symbols, with 1m, 5m and 15m intervals and 1h, 6h and 24h holdouts, selected PF floor 1.2, `minZ` 2 and a 3x round-trip-cost floor on targets. Those are the defaults. They cut holdout losses in every scenario but did not make the holdouts profitable.
+
+Evidence from 40 liquid USDT perpetuals over 30 days of 15m candles (December 2026). Each validation uses only closed positions, and a lane below its sample minimum is invalid (the audit test recomputes this independently):
+
+- No indication, bracket and direction group held PF 1.15 or better in all three 10-day thirds: 0 of 3,360 at 0.14% round-trip cost and 0 of 3,360 at 0.06%. Without costs several families were above 1, so the indications carry some direction, but less than the cost of a taker round trip.
+- Over a 26-day holdout, lanes validated at PF 2.7 realized 0.70 at Base, 0.56 at Main and 0.62 at Real. The book realized 0.70 over 1,843 trades. Stricter gates reduce trades without lifting realized PF.
+
+The stages carry a validated lane forward correctly, but validation on recent results does not predict the next results for these indications, so a high PF does not persist out of sample. A source with persistent edge, or lower execution costs, is required before the stages can hold a high PF with many orders.
 
 ```sh
 node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m

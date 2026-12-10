@@ -129,6 +129,8 @@ export type StageOpts = {
   topLanes?: number;
   /** Bracket families for Base: ATR-scaled ("atr") and fixed-percent Micro/Minimal/Short/Low-Range/Tick/Scalp ("micro"). */
   ranges?: readonly ("atr" | "micro")[];
+  /** Replace the Base bracket grid entirely (ranges is then ignored). */
+  brackets?: readonly BaseBracket[];
   /** "split" gives every direction its own lanes; "both" lets one lane trade either direction. */
   directions?: "split" | "both";
   /** Skip entries whose target distance is below this multiple of the round-trip cost. Default 3 (walk-forward optimum). */
@@ -336,10 +338,11 @@ export function stageBaseConfigs(
   interval: CandleInterval,
   indications: readonly Indication[] = INDICATIONS,
   ranges: readonly ("atr" | "micro")[] = ["atr", "micro"],
+  custom?: readonly BaseBracket[],
 ) {
   const research = new Set<string>(RESEARCH_INDICATIONS);
-  const brackets: BaseBracket[] = [];
-  if (ranges.includes("atr")) {
+  const brackets: BaseBracket[] = custom ? [...custom] : [];
+  if (!custom && ranges.includes("atr")) {
     for (const tpAtr of SHORT_TP)
       for (const slOfTp of SHORT_SL)
         if (tpAtr + 1e-12 >= LIVE_SHORT.minTp && slOfTp + 1e-12 >= LIVE_SHORT.minSlOfTp && tpAtr <= LIVE_SHORT.maxTp + 1e-12)
@@ -348,7 +351,7 @@ export function stageBaseConfigs(
       for (const slOfTp of WIDE_SL_OF_TP)
         brackets.push({ range: `wide tp${tpAtr.toFixed(2)} sl${slOfTp.toFixed(2)}`, tpAtr, slOfTp });
   }
-  if (ranges.includes("micro")) brackets.push(...MICRO_RANGES);
+  if (!custom && ranges.includes("micro")) brackets.push(...MICRO_RANGES);
   return indications
     .filter((indication) => !research.has(indication) || interval === "1m")
     .map((indication) => ({ indication, brackets }));
@@ -401,7 +404,7 @@ export function runStages(
   const atrHold = opts.maxHoldBars ?? (step <= 15 * 60_000
     ? Math.ceil((defaultForInterval(interval).microHoldMinutes * 60_000) / step)
     : MAX_HOLD);
-  const configs = stageBaseConfigs(interval, opts.indications, opts.ranges);
+  const configs = stageBaseConfigs(interval, opts.indications, opts.ranges, opts.brackets);
   const minTpCost = opts.minTpCost ?? 3;
   const split = (opts.directions ?? "split") === "split";
   const baseVariant: Variant = opts.basePause ? { ...BASE_VARIANT, pause: opts.basePause } : BASE_VARIANT;
