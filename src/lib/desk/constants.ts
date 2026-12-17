@@ -222,3 +222,11 @@ export const DEFAULT_FLOORS: Floors = {
   axis: PF.axis,
   block: PF.block,
 };
+
+// 20 further liquid BingX USDT perpetuals, chosen by 24h quote volume among crypto contracts not in REPLAY_SYMBOLS
+// (2026-12-17), not by any result. Used only by the coord-low forward config, which runs 80 markets; the frozen and kn-port
+// configs keep REPLAY_SYMBOLS.
+export const EXTRA_SYMBOLS = [
+  "ENA-USDT", "TAO-USDT", "NOT-USDT", "WIF-USDT", "RENDER-USDT", "JASMY-USDT", "TRB-USDT", "ORDI-USDT", "KAS-USDT", "JTO-USDT",
+  "XMR-USDT", "FLOKI-USDT", "TURBO-USDT", "JOE-USDT", "FARTCOIN-USDT", "PUMP-USDT", "INIT-USDT", "ATH-USDT", "BLESS-USDT", "POWER-USDT",
+] as const;

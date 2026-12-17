@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { REPLAY_SYMBOLS } from "../src/lib/desk/constants.ts";
+import { EXTRA_SYMBOLS, REPLAY_SYMBOLS as BASE_SYMBOLS } from "../src/lib/desk/constants.ts";
 import { HOUR_MS } from "../src/lib/desk/intervals.ts";
 import { defaultForInterval, normalizeStrategies } from "../src/lib/desk/strategies.ts";
 import { captureReplay, runReplay } from "./cts-h-replay.ts";
@@ -41,6 +41,8 @@ const [mode = "once", outDir = "reports/forward-axis", variant = "frozen"] = pro
 if (mode !== "run" && mode !== "once") throw new Error("Choose run or once.");
 if (!(variant in PROFILES)) throw new Error(`Unknown profile ${variant}`);
 const settings = normalizeStrategies({ ...defaultForInterval("1h"), axis: true, block: true, dca: true, relate: true, ...PROFILES[variant] });
+// coord-low runs 80 markets; the other profiles keep the original 60 so their frozen ledgers are not changed.
+const REPLAY_SYMBOLS: readonly string[] = variant === "coord-low" ? [...BASE_SYMBOLS, ...EXTRA_SYMBOLS] : BASE_SYMBOLS;
 const configHash = createHash("sha256").update(JSON.stringify(settings)).digest("hex");
 const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 
