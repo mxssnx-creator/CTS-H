@@ -1,0 +1,10 @@
+window | pre PF | live PF | median move pre% | median move live% | live closes
+back-240 | 4.270 | 0.471 | -11.64 | 5.53 | 59
+back-192 | 2.674 | 0.771 | 5.53 | -5.31 | 84
+back-144 | 4.155 | 1.469 | -5.31 | 8.34 | 96
+back-96 | 3.968 | 0.677 | 8.34 | -6.30 | 65
+back-48 | 2.161 | 0.598 | -6.30 | 5.70 | 91
+back-0 | 3.815 | 0.625 | 5.70 | NaN | 73
+
+All six windows: prehistory PF 3.448, live PF 0.769
+Estimated round-trip cost 6.739 USDT, gross loss 14.319 USDT, cost share of gross loss 47.1%

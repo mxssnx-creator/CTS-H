@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CTS-H staged study</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--mut:#6e6e73;--good:#117a3d;--warn:#8a6100;--bad:#b3261e;--line:#d2d2d7}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#111;--fg:#f2f2f2;--mut:#9a9aa0;--good:#4cd38a;--warn:#f0c060;--bad:#ff7b72;--line:#333}}
+:root[data-theme="dark"]{--bg:#111;--fg:#f2f2f2;--mut:#9a9aa0;--good:#4cd38a;--warn:#f0c060;--bad:#ff7b72;--line:#333}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;margin:0;padding:16px}
+main{max-width:1100px;margin:0 auto}
+h1{font-size:22px} h2{font-size:17px;margin-top:28px}
+p,li{color:var(--fg)} .mut{color:var(--mut)}
+table{border-collapse:collapse;width:100%;overflow-x:auto;display:block}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:right;vertical-align:top}
+th:first-child{text-align:left} td small{color:var(--mut)}
+.good{color:var(--good);font-weight:600} .warn{color:var(--warn);font-weight:600} .bad{color:var(--bad);font-weight:600}
+</style></head>
+<body><main>
+<h1>CTS-H staged study, 36 markets, hourly</h1>
+<p class="mut">Public BingX candles to 2026-12-03 11:00 UTC. Windows: research R1–R4 (240 h each, 72 h prehistory) and TEST (the latest 240 h). Pass rule, fixed before the run: PF at least 1.1 and positive net on every window.</p>
+
+<h2>Result per variant</h2>
+<table>
+<tr><th>Variant</th><th>R1</th><th>R2</th><th>R3</th><th>R4</th><th>TEST</th><th>Verdict</th></tr>
+<tr><th>coordinated (reference)</th><td class="bad">0.846<br><small>net -3.71 · 662 closes</small></td><td class="bad">0.794<br><small>net -8.00 · 927 closes</small></td><td class="bad">0.805<br><small>net -6.80 · 916 closes</small></td><td class="bad">0.926<br><small>net -3.32 · 1114 closes</small></td><td class="warn">1.090<br><small>net 3.31 · 1054 closes</small></td><td class="bad">FAIL<br><small>min PF 0.794</small></td></tr>
+<tr><th>staged default (1 cell, net, veto lanes)</th><td class="bad">0.653<br><small>net -2.18 · 106 closes</small></td><td class="bad">0.757<br><small>net -1.40 · 117 closes</small></td><td class="bad">0.829<br><small>net -0.91 · 115 closes</small></td><td class="bad">0.772<br><small>net -1.48 · 124 closes</small></td><td class="bad">0.849<br><small>net -1.10 · 145 closes</small></td><td class="bad">FAIL<br><small>min PF 0.653</small></td></tr>
+<tr><th>staged 2 cells per market</th><td class="bad">0.612<br><small>net -4.84 · 207 closes</small></td><td class="bad">0.640<br><small>net -4.17 · 228 closes</small></td><td class="bad">0.741<br><small>net -2.85 · 231 closes</small></td><td class="bad">0.754<br><small>net -3.21 · 256 closes</small></td><td class="bad">0.863<br><small>net -1.93 · 281 closes</small></td><td class="bad">FAIL<br><small>min PF 0.612</small></td></tr>
+<tr><th>staged 3 cells per market</th><td class="bad">0.704<br><small>net -5.52 · 330 closes</small></td><td class="bad">0.674<br><small>net -5.44 · 344 closes</small></td><td class="bad">0.792<br><small>net -3.53 · 361 closes</small></td><td class="bad">0.783<br><small>net -4.05 · 376 closes</small></td><td class="bad">0.834<br><small>net -3.28 · 395 closes</small></td><td class="bad">FAIL<br><small>min PF 0.674</small></td></tr>
+<tr><th>staged rank by PF</th><td class="bad">0.601<br><small>net -1.89 · 134 closes</small></td><td class="bad">0.761<br><small>net -1.00 · 133 closes</small></td><td class="warn">1.016<br><small>net 0.08 · 183 closes</small></td><td class="warn">1.081<br><small>net 0.41 · 145 closes</small></td><td class="bad">0.974<br><small>net -0.16 · 176 closes</small></td><td class="bad">FAIL<br><small>min PF 0.601</small></td></tr>
+<tr><th>staged gate off</th><td class="bad">0.669<br><small>net -19.20 · 1198 closes</small></td><td class="bad">0.805<br><small>net -9.42 · 1110 closes</small></td><td class="bad">0.701<br><small>net -18.03 · 1323 closes</small></td><td class="bad">0.864<br><small>net -8.76 · 1427 closes</small></td><td class="bad">0.869<br><small>net -7.14 · 1288 closes</small></td><td class="bad">FAIL<br><small>min PF 0.669</small></td></tr>
+<tr><th>staged min closes 12</th><td class="bad">0.918<br><small>net -0.36 · 103 closes</small></td><td class="bad">0.565<br><small>net -1.56 · 76 closes</small></td><td class="bad">0.840<br><small>net -0.61 · 98 closes</small></td><td class="warn">1.046<br><small>net 0.17 · 99 closes</small></td><td class="bad">0.685<br><small>net -1.63 · 114 closes</small></td><td class="bad">FAIL<br><small>min PF 0.565</small></td></tr>
+</table>
+<p class="mut">Cells: coordinated reference uses all 36 markets; staged variants use the cells named in the study. PF colour: green at or above 1.1, amber 1.00 to 1.1, red below 1.00.</p>
+
+<h2>Two-day sim, 20 markets</h2>
+<p>Coordinated profile, 48 hours ending 2026-12-03 10:00 UTC, with 72 hours prehistory. <b>Zero closes.</b> No configuration qualified in this window, so the sim produced no trades, no hourly rows and no PF. Capture took 24 s; replay 0.0 s because no work was done.</p>
+
+<h2>Gate audit</h2>
+<p>Every base and main lane (PF, count, net, cost ratio, required floor, pass or veto) is recomputed with plain loops on seeded random closes. It matches the engine. This checks the arithmetic of the gate. It says nothing about whether any strategy is profitable.</p>
+
+<h2>What this means</h2>
+<ul>
+<li>No variant passes. Research windows are below PF 1.00 for the coordinated reference and most staged variants.</li>
+<li>The coordinated reference reads PF 1.09 on TEST, but that is one window after a search that was already negative on four research windows.</li>
+<li>Nothing here supports live trading. The x01 key has not been rotated, and no configuration has passed fresh evaluation.</li>
+</ul>
+</main></body></html>
