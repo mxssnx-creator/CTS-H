@@ -7,10 +7,15 @@ of them is a regression unless this document is updated in the same change.
 
 ## General evaluation standard
 
-Post-Base results are a primary evaluation and decision criterion. Always report Base separately, then show each
-post-Base stage (Main, Real and Exec) and the executed portfolio with closed-sample counts, PF, net result,
-drawdown and entries or executions. Base qualification alone never demonstrates system success. A downstream
-stage with no active closes or executions must be reported as incomplete evidence, not as a successful result.
+Post-Base results are the primary evaluation and decision criterion across CTS projects. The unqualified pre-Base
+candidate pool can have a low PF; treat that PF as diagnostic signal coverage, not as execution performance and
+never mix it into validated-stage or portfolio PF. Report Base qualification separately, then show each post-Base
+stage (Main, Real and Exec) and the executed portfolio with closed-sample counts, PF, net result, drawdown and
+entries or executions. A downstream stage with no active closes or executions is incomplete evidence, not a
+successful result. Only entries from a parent lane that passed its configured PF and validation gates may be
+processed by the next stage.
+See [the CTS-wide post-Base policy](CTS-WIDE-POST-BASE-EVALUATION-POLICY.md) for the reporting rule every CTS
+port should preserve.
 
 ## Rules
 

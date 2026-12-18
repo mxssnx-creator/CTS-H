@@ -13,6 +13,7 @@ const { values } = parseArgs({
   options: {
     input: { type: "string" },
     "stage-profile": { type: "string", default: "baseline" },
+    seed: { type: "string", default: "fresh" },
     end: { type: "string" },
     hours: { type: "string", default: "24" },
     "pre-hours": { type: "string" },
@@ -25,6 +26,11 @@ const { values } = parseArgs({
     "range-min-pf": { type: "string", default: JSON.stringify(DEFAULT_STAGED_RANGE_PF) },
     "bracket-min-pf": { type: "string", default: "{}" },
     "max-dd": { type: "string" },
+    "min-z": { type: "string" },
+    "base-min-samples": { type: "string" },
+    "main-min-samples": { type: "string" },
+    "real-min-samples": { type: "string" },
+    "exec-min-samples": { type: "string" },
     window: { type: "string" },
     "inherit-protection": { type: "boolean" },
     "max-open": { type: "string" },
@@ -60,6 +66,17 @@ if(!Number.isFinite(autoPfPenalty)||autoPfPenalty<0||autoPfPenalty>2||!Number.is
   !Number.isSafeInteger(autoPfRecalcSamples)||autoPfRecalcSamples<1)
   throw new Error("Auto PF needs a 0–2 margin and positive whole-number prior/recalculation sample counts.");
 const num = (v: string | undefined) => (v === undefined ? undefined : Number(v));
+const minZ = num(values["min-z"]);
+if (minZ !== undefined && (!Number.isFinite(minZ) || minZ < 0))
+  throw new Error("The minimum confidence Z score must be a nonnegative finite number.");
+const stageMinSamples = new Map<string, number>();
+for (const [stage, option] of [["Base", "base-min-samples"], ["Main", "main-min-samples"],
+  ["Real", "real-min-samples"], ["Exec", "exec-min-samples"]] as const) {
+  const samples = num(values[option]);
+  if (samples !== undefined && (!Number.isSafeInteger(samples) || samples < 1))
+    throw new Error(`${stage} minimum samples must be a positive whole number.`);
+  if (samples !== undefined) stageMinSamples.set(stage, samples);
+}
 const multipliers = (raw: string | undefined, fallback: readonly number[]) => raw === undefined
   ? fallback : raw.split(",").map(value => Number(value));
 if (values["native-percent-brackets"] && (values["tp-multipliers"] !== undefined || values["sl-multipliers"] !== undefined))
@@ -80,11 +97,13 @@ if (!ranges.length || ranges.some(range=>range!=="atr"&&range!=="micro")) throw 
 if (values["native-management"] && values["real-management"]) throw new Error("Choose native or custom Real management.");
 const profile=values["stage-profile"]!;
 if (!isStageProfile(profile)) throw new Error(`Choose a stage profile from ${STAGE_PROFILES.join(", ")}.`);
+if (values.seed !== "fresh" && values.seed !== "evals") throw new Error("Choose stage seeding from fresh or evals.");
 const management = values["real-management"] ? JSON.parse(readFileSync(values["real-management"], "utf8")) as Management[]
   : values["native-management"] ? null : undefined;
 if (values["real-management"] && !Array.isArray(management)) throw new Error("Real management must be a JSON array.");
 const stages=stageProfile(profile,management).filter(stage=>stage.name!=="Exec" || !values["legacy-exec"]).map(stage=>({
   ...stage, minPf:num(values["min-pf"]) ?? stage.minPf, maxDrawdown:num(values["max-dd"]) ?? stage.maxDrawdown,
+  minZ:minZ ?? stage.minZ, minSamples:stageMinSamples.get(stage.name) ?? stage.minSamples,
   autoPfPenalty:values["auto-pf"]?autoPfPenalty:0,autoPfSamples,autoPfRecalcSamples,
   window:num(values.window) ?? stage.window,
   variants:stage.name==="Real" && values["inherit-protection"]
@@ -137,7 +156,7 @@ console.log(JSON.stringify(captures.map((capture,captureIndex)=>{
     throw new Error(`The synchronized window requires ${requiredBars} candles for ${book.symbol}. Received ${book.bars.length}.`);
   const activeCloses:StageAuditClose[]=[],bookCloses:Omit<StageAuditClose,"stage">[]=[];
   const report=runStages(books, {
-    interval, hours, preHours, stages, brackets, percentGrid, indications, ranges, costs,
+    interval, hours, preHours, stages, seed:values.seed as "fresh"|"evals", brackets, percentGrid, indications, ranges, costs,
     fastBrackets:!values["native-ranges"],minTpCost,rangePfFloors,bracketPfFloors,lastWindows,
     batchBrackets:num(values["batch-brackets"]),
     auditMarket:values.progress ? (symbol,completed)=>process.stderr.write(
