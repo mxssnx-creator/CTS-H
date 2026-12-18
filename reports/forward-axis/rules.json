@@ -1,0 +1,17 @@
+{
+ "frozenAt": "2026-12-03T10:40:59.782Z",
+ "hash": "77fa727653f24295796ff77814f17e248b87d74626e3d4e3d5dbbc7c10d6bcda",
+ "rules": {
+  "caps": {
+   "maxNotionalUsdt": 2.5,
+   "maxOpenPositions": 1,
+   "dailyLossStopUsdt": 0.5
+  },
+  "pause": {
+   "window": 20,
+   "minPf": 1.1
+  }
+ },
+ "lanePolicy": "shipped lanes.ts DEFAULT_LANE_POLICY, unchanged",
+ "judgedFrom": "closes after this file is committed"
+}
