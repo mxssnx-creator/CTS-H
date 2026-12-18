@@ -161,7 +161,7 @@ export const NEW_INDICATIONS = [
   "squeezeBreak",
   "rsiRecovery",
 ] as const;
-export const RESEARCH_INDICATIONS = ["baseTrendEfficiency", "baseBreakoutActivity", "baseBreakoutConfirmed"] as const;
+export const RESEARCH_INDICATIONS = ["baseTrendEfficiency", "baseBreakoutActivity", "baseBreakoutConfirmed", "baseSprintActivity"] as const;
 export type ResearchIndication = (typeof RESEARCH_INDICATIONS)[number];
 export const INDICATIONS = [...LEGACY_INDICATIONS, ...NEW_INDICATIONS, ...RESEARCH_INDICATIONS] as const;
 export type Indication = (typeof INDICATIONS)[number];
@@ -183,6 +183,7 @@ export const INDICATION_LABELS: Record<Indication, string> = {
   baseTrendEfficiency: "Trend efficiency · 5+15+30m",
   baseBreakoutActivity: "Activity breakout · 1m",
   baseBreakoutConfirmed: "Confirmed breakout · 5+15m",
+  baseSprintActivity: "Activity-confirmed sprint · 1m",
 };
 
 export type Floors = {

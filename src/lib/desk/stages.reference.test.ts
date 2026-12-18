@@ -59,6 +59,9 @@ test("Last 0–5 forks independent positive and negative sets through Base, Main
     const parents=i===0 ? 2 : report.stages[i-1]!.everValid;
     assert.ok(parents>0);
     for (const row of Object.values(stage.lastWindows)) assert.equal(row.lanes,parents);
+    const evaluated = Object.values(stage.qualification)
+      .flatMap(Object.values).reduce((sum, count) => sum + count, 0);
+    assert.equal(evaluated, Object.values(stage.brackets).reduce((sum, row) => sum + row.closedSamples, 0));
   }
   assert.ok(intents.length>0,"qualified Exec lanes should produce an entry in the positive-edge fixture");
   for (const intent of intents) assert.match(intent.lane,/ > Real:.* > Exec:/);
@@ -76,20 +79,23 @@ test("grouped Last replay preserves stage totals and the globally ranked executi
   assert.deepEqual(grouped.execution,together.execution);
   assert.deepEqual(grouped.bookBySymbol,together.bookBySymbol);
   assert.deepEqual(grouped.bookBreakdown,together.bookBreakdown);
+  assert.deepEqual(grouped.stages.map(s=>s.qualification),together.stages.map(s=>s.qualification));
   assert.deepEqual(grouped.stages.map(s=>[s.lanes,s.everValid,s.entriesReceived,s.activeCloses]),
     together.stages.map(s=>[s.lanes,s.everValid,s.entriesReceived,s.activeCloses]));
   assert.ok(Math.abs(grouped.book.net-together.book.net)<1e-10);
 });
 
-test("the fast 1m presets preserve an equal target and stop across all four exact pairs",()=>{
+test("the fast 1m presets preserve equal targets and stops, including two-minute cost-boundary sets",()=>{
   const [config]=stageBaseConfigs("1m",["move"],["micro"],undefined,DEFAULT_PERCENT_GRID,true);
   const fast=config!.brackets.filter(bracket=>bracket.range.startsWith("Sprint")||bracket.range.startsWith("Quick"));
-  assert.equal(fast.length,4);
+  assert.equal(fast.length,6);
   for (const bracket of fast) {
     assert.ok("tpPct" in bracket);
     assert.equal(bracket.tpPct,bracket.slPct);
     assert.ok(bracket.holdMin<=5);
   }
+  assert.deepEqual(fast.filter(bracket=>"holdMin" in bracket && bracket.holdMin===2).map(bracket=>bracket.range),
+    ["Sprint 36bp","Sprint 38bp"]);
 });
 
 test("the six managed Block counts each receive every qualified parent set",()=>{
@@ -295,10 +301,10 @@ test("G1 regression snapshot", () => {
   assert.deepEqual(snap, SNAPSHOT);
 });
 const SNAPSHOT = {
-  lanes: [1068, 1180, 14352],
-  everValid: [236, 598, 2137],
-  closes: [6802, 4623, 11978],
-  pf: [1.557, 1.392, 1.66],
+  lanes: [1068, 1180, 19136],
+  everValid: [236, 598, 2756],
+  closes: [6802, 4623, 15196],
+  pf: [1.557, 1.392, 1.663],
   book: [27, 1.99, 0.3447],
 };
 

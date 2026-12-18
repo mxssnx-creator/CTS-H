@@ -39,15 +39,16 @@ const MINUTE = 60_000;
 const LOOKBACK = 15;
 const PRICE_TACTICS = new Set<Tactic>(["trend", "pullback", "grid", "reversal", "scalp", ...TECHNICAL_TACTICS]);
 
-/** Count price-based signals once and give each other source family one vote. */
+/** Count price-based signals once and give each other source family one vote per entry time. */
 export function combineSignals(ideas: readonly PortfolioIdea[]): PortfolioIdea[] {
   const markets = new Map<string, PortfolioIdea[]>();
   const family = (idea: PortfolioIdea) => PRICE_TACTICS.has(idea.tactic) ? "price" : idea.tactic;
   for (const idea of ideas) {
     if (idea.action === "exit" || idea.tactic === "signals") continue;
-    const orders = markets.get(idea.symbol) ?? [];
+    const key = JSON.stringify([idea.symbol,idea.t]);
+    const orders = markets.get(key) ?? [];
     orders.push(idea);
-    markets.set(idea.symbol,orders);
+    markets.set(key,orders);
   }
   const combined: PortfolioIdea[] = [];
   for (const orders of markets.values()) {
@@ -178,7 +179,7 @@ export function createPortfolioRules(indexSymbol: string, tactics: ReadonlySet<T
           confidence: .65, style: "grid", hold: 45, stop: Math.max(.005, range * .7),
           target: Math.max(.006, Math.abs(bar.c - mid) / bar.c) });
       }
-      if (tactics.has("scalp") && completeUniverse && (regime === "range" || regime === "transition") &&
+      if (active("scalp") && completeUniverse && (regime === "range" || regime === "transition") &&
           range >= .004 && range <= .02 && volumeRatio >= 1.15) {
         const wick=bar.h-bar.l;
         const location=wick>0 ? (bar.c-bar.l)/wick : .5;
@@ -188,7 +189,7 @@ export function createPortfolioRules(indexSymbol: string, tactics: ReadonlySet<T
           source:"fast-boundary-reclaim",side,confidence:.68,style:"chase",hold:5,
           stop:Math.max(.0018,range*.24),target:Math.max(.0032,range*.50)});
       }
-      if (tactics.has("scalp") && completeUniverse && (regime==="trend" || regime==="transition") &&
+      if (active("scalp") && completeUniverse && (regime==="trend" || regime==="transition") &&
           volumeRatio>=1.5 && Math.abs(impulse)>=.001 && (recentHigh-recentLow)/bar.c<=.007) {
         const side=bar.c>recentHigh && index>=.0005 ? 1 : bar.c<recentLow && index<=-.0005 ? -1 : 0;
         if (side && side*breadth>=.2) {

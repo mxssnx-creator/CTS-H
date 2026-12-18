@@ -132,6 +132,8 @@ const PAUSES: (DirectionalPause | undefined)[] = [
   symmetricPause(2, 8),
   { long: { win: 0, loss: 3 }, short: { win: 0, loss: 8 } },
   { long: { win: 0, loss: 8 }, short: { win: 0, loss: 3 } },
+  { long: { win: 0, loss: 2 }, short: { win: 1, loss: 5 } },
+  { long: { win: 1, loss: 5 }, short: { win: 0, loss: 2 } },
 ];
 export const REAL_VARIANTS: readonly Variant[] = [1, 2].flatMap((holdMul) =>
   [false, true].flatMap((throttle) =>
@@ -211,6 +213,7 @@ export type StageEntryIntent = {
   coordination: Coordination;
   trail: TrailRules;
   pf: number;
+  roundTripCost?: number;
   plan?: ScalePlan;
 };
 
@@ -291,6 +294,11 @@ type Lane = {
 
 type Close = { bar: number; pnl: number };
 type Agg = { n: number; wins: number; gp: number; gl: number; net: number };
+type GateOutcome = "qualified" | "samples" | "net" | "windowPf" | "lifetimePf" | "drawdown" | "recentNet" | "confidence" | "lastSign";
+type GateCounts = Record<GateOutcome, number>;
+const newGateCounts = (): GateCounts => ({
+  qualified: 0, samples: 0, net: 0, windowPf: 0, lifetimePf: 0, drawdown: 0, recentNet: 0, confidence: 0, lastSign: 0,
+});
 type StageAcc = {
   lanes: number;
   everValid: number;
@@ -301,6 +309,7 @@ type StageAcc = {
   variants: Map<string, Agg & { lanes: number; valid: number; axisEntries: number; blockAdds: number }>;
   brackets: Map<string, BracketSummary>;
   lastWindows: Map<string, BracketSummary>;
+  qualification: { prehistory: GateCounts; evaluation: GateCounts };
 };
 
 type BracketSummary = { lanes: number; everValid: number; validAtEnd: number; entriesReceived: number;
@@ -314,6 +323,8 @@ export type StageSummary = {
   validAtEnd: number;
   entriesReceived: number;
   activeCloses: number;
+  /** One outcome per closed shadow evaluation, in the order the stage applies its checks. */
+  qualification: StageAcc["qualification"];
   /** Mean PF (capped at 3) the lane showed when each active entry opened; compare with the realized pf. */
   pfAtEntry: number;
   grossProfit: number;
@@ -410,14 +421,14 @@ type GateRules = Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples"> & { win
  * all of these hold: enough samples, positive net, lifetime PF and last-N PF at or above the floor, drawdown
  * within the cap, and the most recent results not losing. The floor is lifted to the parent's PF.
  */
-function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number) {
+function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number): GateOutcome {
   const { ring } = lane;
   const len = Math.min(lane.len, g.window);
   if (len < g.minSamples) {
     lane.pf = 0;
     lane.net = 0;
     lane.dd = 0;
-    return false;
+    return "samples";
   }
   const size = ring.length;
   const recentFrom = len - Math.min(g.recent, len);
@@ -439,6 +450,11 @@ function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number) {
   const floor = Math.max(bracketFloor, g.inherit > 0 && lane.parent ? Math.min(PF_CAP, lane.parent.pf) * g.inherit : 0);
   const lifePf = lane.lifeGl < 1e-12 ? (lane.lifeGp > 1e-12 ? 4 : 0) : lane.lifeGp / lane.lifeGl;
   const recentOk = rgp - rgl > 0 && (rgl < 1e-12 || rgp / rgl >= 1);
+  if (!(net > 0)) return "net";
+  if (!(pf >= floor)) return "windowPf";
+  if (!(lifePf >= bracketFloor)) return "lifetimePf";
+  if (!(lane.dd <= g.maxDrawdown)) return "drawdown";
+  if (!recentOk) return "recentNet";
   if (g.minZ > 0) {
     const mean = net / len;
     let ss = 0;
@@ -449,16 +465,15 @@ function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number) {
       q = q + 1 === size ? 0 : q + 1;
     }
     const se = Math.sqrt(ss / Math.max(1, len - 1) / len);
-    if (!(se > 0 ? mean / se >= g.minZ : mean > 0)) return false;
+    if (!(se > 0 ? mean / se >= g.minZ : mean > 0)) return "confidence";
   }
-  if (!(net > 0 && pf >= floor && lifePf >= bracketFloor && lane.dd <= g.maxDrawdown && recentOk)) return false;
   const {samples,sign}=lane.lastWindow;
-  if (samples===0) return true;
-  if (lane.len<samples) return false;
+  if (samples===0) return "qualified";
+  if (lane.len<samples) return "samples";
   let sum=0;
   for(let i=1;i<=samples;i++) sum+=ring[(lane.head-i+size)%size]!;
   const average=sum/samples;
-  return sign==="positive" ? average>1e-12 : average< -1e-12;
+  return (sign==="positive" ? average>1e-12 : average< -1e-12) ? "qualified" : "lastSign";
 }
 
 /** Fixed-percent brackets with minute holds; the Micro, Minimal, Short and Low-Range sets match the trend/breakout study. */
@@ -476,9 +491,11 @@ export type PctBracket = { range: string; tpPct: number; slPct: number; holdMin:
 export type BaseBracket = AtrBracket | PctBracket;
 export type PercentBracketGrid = { tp: readonly number[]; sl: readonly number[] };
 export const DEFAULT_PERCENT_GRID: PercentBracketGrid = { tp: [1, 1.25], sl: [0.8, 1] };
-const FAST_RANGES: readonly PctBracket[] = [
+export const FAST_RANGES: readonly PctBracket[] = [
   {range:"Sprint 20bp",tpPct:.0020,slPct:.0020,holdMin:3},
   {range:"Sprint 30bp",tpPct:.0030,slPct:.0030,holdMin:3},
+  {range:"Sprint 36bp",tpPct:.0036,slPct:.0036,holdMin:2},
+  {range:"Sprint 38bp",tpPct:.0038,slPct:.0038,holdMin:2},
   {range:"Sprint 42bp",tpPct:.0042,slPct:.0042,holdMin:3},
   {range:"Quick 52bp",tpPct:.0052,slPct:.0052,holdMin:5},
 ];
@@ -627,7 +644,8 @@ export function createStagedSession(opts: StageOpts = {}) {
     throw new Error("Stage portfolio capacity must be a positive integer.");
   const baseVariant: Variant = opts.basePause ? { ...BASE_VARIANT, pause: opts.basePause } : BASE_VARIANT;
   const acc: StageAcc[] = stages.map(() => ({ lanes: 0, everValid: 0, validEnd: 0, entries: 0, closes: new Map(), scoreSum: 0,
-    variants: new Map(), brackets: new Map(),lastWindows:new Map() }));
+    variants: new Map(), brackets: new Map(),lastWindows:new Map(),
+    qualification: { prehistory: newGateCounts(), evaluation: newGateCounts() } }));
   type BookRow = Close & { symbol:string; tags:Tags; path:{stage:number;variant:string;window:string}[];
     t:number;reason:string;intent:StageEntryIntent;score:number };
   const bookRows = new Map<string,BookRow>();
@@ -805,7 +823,7 @@ export function createStagedSession(opts: StageOpts = {}) {
     function intentFor({ lane, leg, pf }: { lane: Lane; leg: Leg; pf: number }, t: number): StageEntryIntent {
       return { symbol, lane: lane.label, indication: lane.tags.indication,
         t, side: leg.side, entry: leg.b.price, target: leg.tp, stop: leg.b.price-leg.side*leg.b.slDist, qty: leg.plan?.seedQty ?? leg.qty,
-        maxHoldBars: leg.maxHold, coordination: lane.variant.coordination, trail: lane.variant.trail, pf,
+        maxHoldBars: leg.maxHold, coordination: lane.variant.coordination, trail: lane.variant.trail, pf, roundTripCost:cost,
         ...(leg.plan ? {plan:{...leg.plan,blockFilled:0,dcaFilled:0}} : {}) };
     }
 
@@ -821,7 +839,9 @@ export function createStagedSession(opts: StageOpts = {}) {
         }
       }
       const was = lane.valid;
-      lane.valid = gate(lane, gates[lane.stage]!, notional,bracketFloor(lane));
+      const outcome = gate(lane, gates[lane.stage]!, notional,bracketFloor(lane));
+      lane.valid = outcome==="qualified";
+      if (opts.retainReport !== false) acc[lane.stage]!.qualification[t<liveFrom ? "prehistory" : "evaluation"][outcome]++;
       if (lane.valid && !was) {
         if (!lane.everValid) { lane.everValid = true; acc[lane.stage]!.everValid++; }
         if (lane.stage < last && !lane.children) spawn(lane, t);
@@ -946,7 +966,9 @@ export function createStagedSession(opts: StageOpts = {}) {
             slDist = tpDist * bracket.slOfTp;
             hold = atrHold;
           }
-          if (tpDist < bar.o * cost * minTpCost) {
+          // Compare price fractions so an exact configured boundary is not rejected by multiplication rounding.
+          const targetFraction = isPct(bracket) ? bracket.tpPct : tpDist / bar.o;
+          if (targetFraction + Number.EPSILON < cost * minTpCost) {
             for(const lane of lanes) if(!lane.legs.length) lane.costRejected++;
             continue;
           }
@@ -1075,6 +1097,7 @@ export function createStagedSession(opts: StageOpts = {}) {
         validAtEnd: acc[k]!.validEnd,
         entriesReceived: acc[k]!.entries,
         activeCloses: r.trades,
+        qualification: acc[k]!.qualification,
         pfAtEntry: r.trades ? acc[k]!.scoreSum / r.trades : 0,
         grossProfit: r.grossProfit,
         grossLoss: r.grossLoss,

@@ -105,8 +105,21 @@ The staged CLI defaults to one-minute candles and `--last-range 0,1,2,3,4,5`. Ea
 
 Use `--end <ISO timestamp>` to fix the exclusive evaluation end when the source includes later bars. Each market must have a candle in the final interval. The requested prehistory is preceded by 22 indicator warmup candles.
 
+The target cost multiple compares fractions of entry price. A target exactly at the floor is eligible. For example, 30 basis points clears a 2.5× floor on a 12 bp round-trip cost.
+
+The staged report counts the first failed check for each closed lane evaluation, separately for prehistory and evaluation. The order is minimum samples, positive window net, window PF, lifetime PF, drawdown, recent net, confidence and the Last sign. `qualified` counts closes that passed every stage check. These counts include shadow positions and repeated checks of the same lane. The separate `execution` counts describe the final Last-25 check at the next eligible entry.
+
 Each Real lane that qualifies starts a fresh Exec set with the same position configuration and management. Each Exec child has its own Last lane and closes, and entry requires its exact newest 25 results to meet the applicable PF floor. The paper scorer uses the same mode. Set `--last-range 0 --legacy-exec` to reproduce the earlier neutral Real-to-execution path.
 
-The default one-minute bracket set includes equal 20, 30, 42 and 52 bp targets and stops with three- or five-minute holds. `--range-min-pf` and `--bracket-min-pf` are JSON maps of PF floors. The strongest applicable floor controls every validation step, including the final Last-25 check. `--min-target-cost-multiple` controls the minimum target relative to modeled round-trip exchange cost. The default is three times the two taker legs including per-side slippage.
+The default one-minute bracket set includes equal 20, 30, 36, 38, 42 and 52 bp targets and stops with two- to five-minute holds. The 36 and 38 bp sets use two-minute holds. All one-minute indications include the ten-bar activity-confirmed breakout. Real evaluates independent win and loss cooldowns by direction, including 0/2 minutes long with 1/5 minutes short and the reversed assignment at one-minute cadence. `--range-min-pf` and `--bracket-min-pf` are JSON maps of PF floors. The strongest applicable floor controls every validation step, including the final Last-25 check. `--min-target-cost-multiple` controls the minimum target relative to modeled round-trip exchange cost. The default is three times the two taker legs including per-side slippage.
+
+Staged desk paper uses cached public contract taker fees plus 1 bp of modeled adverse slippage per leg. It carries the same modeled cost into stop sizing, protection, marks and position closes. The venue schedule retains maker separately for portfolio replay with the explicit maker-target fill model.
+
+The short-stop comparison adds the following pairs to the equal-distance sprint control. Both use a PF floor of 1.50 and the ordinary cost, sample, and Last-25 gates. Pass an array of the equal controls and these pairs through `--base-brackets`, and set the PF floors through `--range-min-pf`.
+
+| Range | TP | SL | Hold |
+|---|---:|---:|---:|
+| Sprint 36bp tight stop | 36 bp | 30 bp | 2m |
+| Sprint 38bp wider stop | 38 bp | 42 bp | 2m |
 
 For large batch replays the Last grid processes independent indication and bracket batches in sequence and releases their state between runs. The staged CLI accepts `--batch-brackets` to adjust the working set, and `--progress` reports completed markets without changing the configured search. The report merges the winning candidate for each symbol, direction and candle using the same PF, full-window score and lane-order tie breaks, then applies portfolio capacity. Replay tests compare this path against the ungrouped engine.

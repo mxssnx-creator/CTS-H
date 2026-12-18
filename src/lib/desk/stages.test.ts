@@ -204,6 +204,23 @@ test("cost floor removes brackets whose target barely clears round-trip cost", (
   assert.ok(floored.stages[0]!.entriesReceived < all.stages[0]!.entriesReceived);
 });
 
+test("the exact 30 bp cost boundary admits every price, while a smaller target is rejected", () => {
+  const [book] = books;
+  const r = runStages([book!], {
+    stages: [DEFAULT_STAGES[0]!], indications: ["move"], minTpCost: 2.5,
+    costs: { [book!.symbol]: 2 * (0.0005 + 0.0001) },
+    brackets: [
+      { range: "Boundary", tpPct: 0.003, slPct: 0.003, holdMin: 15 },
+      { range: "Below", tpPct: 0.002999, slPct: 0.003, holdMin: 15 },
+    ],
+  });
+  const [at, below] = Object.values(r.stages[0]!.brackets);
+  assert.ok(at!.entriesReceived > 0);
+  assert.equal(at!.costRejected, 0);
+  assert.equal(below!.entriesReceived, 0);
+  assert.ok(below!.costRejected > 0);
+});
+
 test("audit: validity is recomputed from closed positions only and never with too few samples", () => {
   const stages: StageGate[] = DEFAULT_STAGES.map((s) => ({ ...s, minZ: 0, minPf: 1.1 }));
   const rows: { lane: string; stage: number; pnl: number; valid: boolean }[] = [];

@@ -216,6 +216,7 @@ test("range qualification and consensus source families are independent",()=>{
   const trend=idea(t,{tactic:"trend"});
   const pullback=idea(t,{tactic:"pullback"});
   const activity=idea(t,{tactic:"activity"});
+  assert.equal(combineSignals([trend,{...activity,t:t+minute}]).length,0);
   assert.equal(combineSignals([trend,pullback]).length,0);
   assert.deepEqual(combineSignals([trend,pullback,activity]).map(x=>x.source),[
     "combined:activity+price","dominant:activity+price","fast-confirmed:activity+price",

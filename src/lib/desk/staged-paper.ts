@@ -6,9 +6,10 @@ import { createStagedSession, DEFAULT_EXEC_STAGE, DEFAULT_LAST_WINDOWS, DEFAULT_
 import { DEFAULT_MANAGEMENT, type Management } from "./portfolio-sizing.ts";
 import { DEFAULT_STAGED_RANGE_PF } from "./range-qualification.ts";
 import { requiredPf, type StrategySettings } from "./strategies.ts";
+import { takerRoundTripCost, type VenueFees } from "./venue-fees.ts";
 
-type PaperMarket = { session: ReturnType<typeof createStagedSession>; lastClosed: number | undefined };
-type MarketBook = { symbol: string; bars: Bar[] };
+type PaperMarket = { session: ReturnType<typeof createStagedSession>; lastClosed: number | undefined; cost: number };
+type MarketBook = { symbol: string; bars: Bar[]; fees?: VenueFees };
 type PaperScope = { system: string; connection: string };
 
 export function createStagedPaper(
@@ -45,6 +46,8 @@ export function createStagedPaper(
     const latest = lastClosedBar(book.bars)?.t;
     if (latest === undefined) return undefined;
     let market = markets.get(book.symbol);
+    const cost = takerRoundTripCost(book.fees);
+    if (market && market.cost !== cost) market = undefined;
     if (market?.lastClosed === latest) return market;
     if (market?.lastClosed !== undefined && market.lastClosed > latest) return undefined;
     const closed = book.bars.filter((bar) => bar.t <= latest && bar.closed !== false);
@@ -56,6 +59,7 @@ export function createStagedPaper(
       market = undefined;
     if (!market) {
       market = {
+        cost,
         session: createStagedSession({
           interval,
           preHours: (interval === "1m" ? 6 : Math.max(12, step / HOUR_MS)),
@@ -73,6 +77,7 @@ export function createStagedPaper(
           indications: strategies.enabledIndications,
           maxHoldBars: Math.ceil(strategies.microHoldMinutes * 60_000 / step),
           volumeFactor: strategies.volumeFactor,
+          costs: { [book.symbol]: cost },
           stages,
           auditIntent: (intent) => openings?.push(intent),
         }),
@@ -123,6 +128,7 @@ export function selectStagedPaperPositions(
     symbol: intent.symbol,
     side: intent.side,
     qty: intent.qty,
+    roundTripCost: intent.roundTripCost,
     qtyBase: intent.qty,
     entry: intent.entry,
     mark: intent.entry,

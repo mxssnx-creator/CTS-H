@@ -71,6 +71,7 @@ test("retired markets continue receiving quotes without being scored on old cand
   const btc = { ...book(900_000), candleInterval: "15m" as const };
   const old = book(3_600_000);
   const near: SnapBook = { ...old, symbol: "NEAR-USDT", candleInterval: "1h",
+    fees: { taker: .0005, maker: .0002, source: "contract" },
     quote: { ...old.quote, symbol: "NEAR-USDT", last: 101 } };
   const pos: LivePos = {
     id: "retained", symbol: "NEAR-USDT", side: 1, qty: 1, qtyBase: 1,
@@ -89,8 +90,9 @@ test("retired markets continue receiving quotes without being scored on old cand
   useDesk.getState().ingest(snap, Date.now());
   assert.equal(useDesk.getState().positions[0]?.mark, 101);
   assert.ok(useDesk.getState().cells.every((cell) => cell.symbol === "BTC-USDT"));
-  const updated: SnapBook = { ...near, bars: [], quote: { ...near.quote, last: 103, exchangeTime: Date.now() + 1 } };
+  const updated: SnapBook = { ...near, bars: [], fees: undefined, quote: { ...near.quote, last: 103, exchangeTime: Date.now() + 1 } };
   const next = mergeSnapshots(useDesk.getState().books, [btc, updated], false, false, held);
+  assert.deepEqual(next.find(book=>book.symbol===near.symbol)?.fees,near.fees);
   useDesk.getState().ingest(next, Date.now() + 1);
   assert.equal(useDesk.getState().positions[0]?.mark, 103);
   assert.ok(useDesk.getState().cells.every((cell) => cell.symbol === "BTC-USDT"));

@@ -8,7 +8,7 @@ import {
 } from "../src/lib/desk/calibration.ts";
 import type { ReplayProfile } from "../src/lib/desk/config-policy.ts";
 import { BOOK, DEFAULT_FLOORS } from "../src/lib/desk/constants.ts";
-import { venueFeeSchedule } from "../src/lib/desk/venue-fees.ts";
+import { takerRoundTripCost, venueFeeSchedule } from "../src/lib/desk/venue-fees.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "../src/lib/desk/intervals.ts";
 import { loadKlines } from "../src/lib/desk/market.server.ts";
 import { positionNotional } from "../src/lib/desk/math.ts";
@@ -106,7 +106,7 @@ const fingerprints = new WeakMap<Capture, Map<number, string>>();
 
 export function replayCosts(capture: Capture, slipBps: number) {
   const feeSchedule=venueFeeSchedule(capture.origin,capture.contracts ?? [],capture.books.map(book=>book.symbol));
-  const costs=Object.fromEntries(Object.entries(feeSchedule).map(([symbol,fees])=>[symbol,2*(fees.taker+slipBps/10_000)]));
+  const costs=Object.fromEntries(Object.entries(feeSchedule).map(([symbol,fees])=>[symbol,takerRoundTripCost(fees,slipBps)]));
   const feesEstimated=Object.keys(feeSchedule).filter(symbol=>feeSchedule[symbol]!.source==="fallback");
   return { costs,feesEstimated,feeSchedule };
 }

@@ -7,7 +7,7 @@
 - [x] **Fee accounting.** The replay separates contract maker and taker rates, marks fallback rates, deducts fees per fill, and tests the passive-target assumptions separately.
 - [x] **Archive coverage.** The longer capture has 100 aligned markets and 11,580 closed minute bars per market. It includes SOL, XRP and BCH. The full configuration and fast-bracket diagnostics record separate evaluation and prehistory durations.
 - [x] **Memory and ranking.** Grouped batch replay releases independent indication trees as it advances. A paired regression verifies the same stage totals, qualified candidates and globally ranked execution book as an ungrouped replay.
-- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 378 tests with four skipped, including a positive synthetic Exec fixture.
+- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 381 tests with four skipped. It includes a positive synthetic Exec fixture, a precise cost-boundary case and preservation of configured costs through paper closes.
 - [x] **100 markets with 20 days of prehistory.** The public-market archive contains 36,704 contiguous one-minute bars per market. Five-day staged and portfolio runs used 480 hours of prehistory. The staged window started and ended 22 minutes later to include its additional indicator warmup.
 - [ ] **Forward profitability.** The frozen taker profile failed the independent holdout. The test recorded five closes and eleven orders, with net −0.0657 USDT, PF 0.4752 and peak drawdown 0.1564 USDT. The 25-close and PF 1.15 thresholds both failed.
 - [ ] **Live parity.** Compare venue fills, fee roles, slippage and protection to the paper trace on a separately authorized connection.
@@ -33,3 +33,11 @@ The full five-day demo portfolio configuration finished in 475 seconds with 155 
 Across 30, 42, 52, 60, 75 and 90 bp brackets, the TP-specific PF floors were 1.50, 1.45, 1.40, 1.35, 1.35 and 1.30. A matched flat 1.30 test qualified 15 additional Base lanes, and both tests qualified 107 Main and zero Real lanes. The flat floor produced no additional orders.
 
 The Axis and Block comparison crossed two Axis ratios, six nonzero Block counts, two Block ratios and both shared and additive modes. The 50 independent management branches produced 11 closes and 43 orders, including 19 Block additions. The matched ten-scope recovery trial produced the same fills. Recovery and Axis uplifts did not trigger in that trial. The suite separately verifies real loss streaks, one-time increases per independent scope, and stop-risk limits.
+
+## Cost and sprint follow-up
+
+The matched public-market replay removed 29,594,499 rounding-related rejections from the exact 30 bp bracket at a 2.5× cost multiple. It still recorded zero Main qualifiers and zero executions. During evaluation, 51,516,652 of 52,217,319 Base checks failed first on nonpositive window P&L after costs.
+
+The two-minute sprint comparison evaluated all 18 one-minute indications on 100 markets in each of two five-day windows. It compared equal 36/36 and 38/38 bp brackets with 36/30 and 38/42 bp target/stop pairs. All four cleared the 3× modeled cost floor. The earlier and later windows produced 382 and 180 Base lanes that ever qualified, all during prehistory. Neither window qualified a Main lane or executed a position.
+
+The matched 24-hour Scalp and Signals replay found 23,280 cost rejections under taker targets and 15,358 under modeled maker targets. Neither model qualified an execution. All 100 source contracts supply public rates of 5 bp taker and 2 bp maker per leg. Staged paper applies the taker rate and 1 bp per leg of modeled slippage to qualification and paper position accounting. Account-specific rates and actual passive queue fills require separate evidence.

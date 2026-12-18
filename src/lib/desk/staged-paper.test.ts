@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { selectStagedPaperPositions } from "./staged-paper.ts";
 import type { StageEntryIntent } from "./stages.ts";
+import { markPositions } from "./process.ts";
+import { closePnl } from "./math.ts";
 
 const t = 1_800_000_000_000;
 const scope = { system: "CTS-H", connection: "bingx-x02" };
@@ -42,4 +44,11 @@ test("a selected staged position carries its funded plan without sharing mutable
   const [position]=selectStagedPaperPositions([{...trend,plan:scale}],[],scope,"1m",t,policy);
   assert.deepEqual(position!.plan,scale);
   assert.notEqual(position!.plan,scale);
+});
+
+test("a staged position closes with the taker cost used to qualify its entry",()=>{
+  const [position]=selectStagedPaperPositions([{...trend,roundTripCost:.002}],[],scope,"1m",t,policy);
+  const [exit]=markPositions([position!],{[trend.symbol]:trend.target},{trail:false,dca:false,equity:10_000}).closed;
+  assert.equal(exit!.pnl,closePnl(trend.side,trend.entry,trend.target,trend.qty,.002));
+  assert.notEqual(exit!.pnl,closePnl(trend.side,trend.entry,trend.target,trend.qty));
 });

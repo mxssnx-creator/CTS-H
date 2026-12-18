@@ -135,6 +135,7 @@ export type LivePos = {
   realized?: number;
   interval?: CandleInterval;
   maxHoldBars?: number;
+  roundTripCost?: number;
   hold: number;
   dca: number;
   openedAt: number;
@@ -361,6 +362,7 @@ const researchProfiles = {
   baseTrendEfficiency: signalProfile("trend/10/5+15+30/efficiency-strict")!,
   baseBreakoutActivity: signalProfile("breakout/20/1/recent-activity")!,
   baseBreakoutConfirmed: signalProfile("breakout/10/5+15/plain")!,
+  baseSprintActivity: signalProfile("breakout/10/1/recent-activity")!,
 };
 const researchTraces = new WeakMap<Series, { bars: Bar[]; traces: Record<ResearchIndication, Int8Array> }>();
 function isResearchIndication(indication: Indication): indication is ResearchIndication {
@@ -376,6 +378,7 @@ function researchSignal(indication: ResearchIndication, bars: Bar[], series: Ser
       baseTrendEfficiency: new Int8Array(bars.length),
       baseBreakoutActivity: new Int8Array(bars.length),
       baseBreakoutConfirmed: new Int8Array(bars.length),
+      baseSprintActivity: new Int8Array(bars.length),
     };
     const state = {};
     for (const [index, bar] of bars.entries()) {
@@ -1107,21 +1110,21 @@ export function markPositions(
       const exit = px;
       closed.push({
         pos: next,
-        pnl: closePnl(next.side, next.entry, exit, next.qty),
+        pnl: closePnl(next.side, next.entry, exit, next.qty, next.roundTripCost),
         px: exit,
         reason: "sl",
       });
     } else if (hitTp) {
       closed.push({
         pos: next,
-        pnl: closePnl(next.side, next.entry, next.tp, next.qty),
+        pnl: closePnl(next.side, next.entry, next.tp, next.qty, next.roundTripCost),
         px: next.tp,
         reason: "tp",
       });
     } else if (next.hold >= (next.maxHoldBars ?? MAX_HOLD)) {
       closed.push({
         pos: next,
-        pnl: closePnl(next.side, next.entry, px, next.qty),
+        pnl: closePnl(next.side, next.entry, px, next.qty, next.roundTripCost),
         px,
         reason: "hold",
       });
@@ -1134,7 +1137,7 @@ export function markPositions(
           next.tp,
           next.sl,
           next.peak,
-          POSITION_RT_COST_PCT,
+          next.roundTripCost ?? POSITION_RT_COST_PCT,
           next.trailRules,
         );
       }
@@ -1142,7 +1145,7 @@ export function markPositions(
         const adjusted = adjustPosition(
           next,
           px,
-          POSITION_RT_COST_PCT,
+          next.roundTripCost ?? POSITION_RT_COST_PCT,
           opts.block === true,
           opts.dca,
         );
@@ -1205,7 +1208,7 @@ export function greenHour(fills: TapeFill[], now: number) {
 
 export function systemNet(closed: number, positions: LivePos[]): number {
   let open = 0;
-  for (const p of positions) open += closePnl(p.side, p.entry, p.mark, p.qty);
+  for (const p of positions) open += closePnl(p.side, p.entry, p.mark, p.qty, p.roundTripCost);
   return closed + open;
 }
 

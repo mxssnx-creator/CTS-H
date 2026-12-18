@@ -23,7 +23,7 @@ const entry = { notional: 100, entry: 100, stop: 95, target: 110, cost };
 const isolated = {axis:false,block:false,dca:false,relate:false};
 
 test("the presets enable all supported indications and all four strategies", () => {
-  assert.equal(defaultForInterval("1m").enabledIndications.length, 17);
+  assert.deepEqual(defaultForInterval("1m").enabledIndications, INDICATIONS);
   assert.equal(defaultForInterval("1m").marketCount, 50);
   assert.equal(defaultForInterval("1m").microReplayGate, true);
   const standard=INDICATIONS.filter(indication=>!new Set<string>(RESEARCH_INDICATIONS).has(indication));

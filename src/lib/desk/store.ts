@@ -56,6 +56,7 @@ import {
 import { closePnl, comboId, positionNotional, stopCappedQty } from "./math.ts";
 import { CANDLE_INTERVALS, isCandleInterval, type CandleInterval } from "./intervals.ts";
 import { createStagedPaper, selectStagedPaperPositions } from "./staged-paper.ts";
+import type { VenueFees } from "./venue-fees.ts";
 
 const stagedSessions = new WeakMap<RelationLedger, {
   key: string;
@@ -82,6 +83,7 @@ export type SnapBook = {
   candleInterval?: CandleInterval;
   quote: Quote;
   funding: number | null;
+  fees?: VenueFees;
   depth: { bids: [number, number][]; asks: [number, number][] };
 };
 
@@ -395,7 +397,7 @@ export const useDesk = create<DeskState>((set, get) => ({
     set((s) => {
       if (!s.allow.flatten_losers)
         return { events: log(s.events, "deny", "flatten_losers denied") };
-      const losers = s.positions.filter((p) => closePnl(p.side, p.entry, p.mark, p.qty) < 0);
+      const losers = s.positions.filter((p) => closePnl(p.side, p.entry, p.mark, p.qty, p.roundTripCost) < 0);
       return affectPositions(s, losers, "flatten_losers");
     }),
   closePartial: (id, fraction) =>
@@ -835,7 +837,7 @@ function closeSome(
   let live = s.liveFills;
   for (const p of rows) {
     const quantity = p.qty * fraction;
-    const pnl = closePnl(p.side, p.entry, p.mark, quantity);
+    const pnl = closePnl(p.side, p.entry, p.mark, quantity, p.roundTripCost);
     closed += pnl;
     const realized = pnl + (p.realized ?? 0);
     if (fraction === 1 && p.configId)

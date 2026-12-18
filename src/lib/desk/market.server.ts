@@ -5,6 +5,7 @@ import { MAX_MINUTE_MARKETS, PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constan
 import { saneBars } from "./heal.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "./intervals.ts";
 import type { Bar } from "./process.ts";
+import { venueFeeSchedule, type VenueFees } from "./venue-fees.ts";
 
 export { HOUR_MS } from "./intervals.ts";
 export const MAX_QUOTE_AGE_MS = 20_000;
@@ -38,6 +39,7 @@ export type BookSnap = {
   quote: Quote;
   funding: number | null;
   depth: Depth;
+  fees?: VenueFees;
 };
 
 export type Snapshot = {
@@ -302,9 +304,13 @@ export async function loadSnapshot(
   )));
   // The brief delay after each boundary gives the exchange time to finalize the candle.
   const end = Math.floor((client.now() - 3_000) / step) * step;
-  const history = await Promise.allSettled(
-    symbols.map((symbol) => loadKlines(client, symbol, KLINE_LOOKBACK[interval], end, interval)),
-  );
+  const [history, contracts] = await Promise.all([
+    Promise.allSettled(symbols.map((symbol) => loadKlines(client, symbol, KLINE_LOOKBACK[interval], end, interval))),
+    cached(`${client.connection.origin}:contract-fees`, HOUR_MS, async () =>
+      requireRows(await client.publicGet<unknown>("/openApi/swap/v2/quote/contracts"), "contracts"))
+      .catch(() => undefined),
+  ]);
+  const fees = contracts && venueFeeSchedule(client.connection.origin, contracts, symbols);
   const quotes = await loadTickers(client);
   const detail = await focusDetails(client, focus, quotes.get(focus));
   const unavailable: string[] = [];
@@ -327,6 +333,7 @@ export async function loadSnapshot(
       symbol,
       quote,
       bars: knownEnd === end ? [] : result.value,
+      ...(fees ? { fees: fees[symbol] } : {}),
       ...(focus === symbol ? detail : EMPTY_DETAIL),
     });
   }

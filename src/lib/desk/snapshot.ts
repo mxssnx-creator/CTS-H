@@ -16,6 +16,7 @@ export function mergeSnapshots(
       ? prior : book;
     const bars = book.bars.length ? book.bars : resetHistory ? [] : (prior?.bars ?? []);
     return [{ ...newer, bars,
+      fees: book.fees ?? prior?.fees,
       candleInterval: book.bars.length ? book.candleInterval : prior?.candleInterval }];
   });
   if (withHistory) {

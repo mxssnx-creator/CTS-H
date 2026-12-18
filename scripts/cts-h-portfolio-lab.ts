@@ -45,7 +45,7 @@ const { values } = parseArgs({
     "hourly-profit": { type: "string", default: "0" },
     "range-scale": { type: "string", default: "1" },
     "hold-scale": { type: "string", default: "1" },
-    "fast-bps": { type: "string", default: "20,30,40,50,60" },
+    "fast-bps": { type: "string", default: "20,30,36,38,40,48,50,52,60" },
     "directional-pauses": { type: "string", default: "1,3,1,4" },
     ranges: { type: "string", default: "native,micro" },
     management: { type: "string", default: "all" },

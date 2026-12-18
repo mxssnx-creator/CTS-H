@@ -2,6 +2,11 @@ import { POSITION_RT_COST_PCT } from "./constants.ts";
 
 export type VenueFees = { taker:number; maker:number|null; source:"contract"|"venue-baseline"|"fallback" };
 export const HYPERLIQUID_PERP_FEES: VenueFees = { taker:.00045,maker:.00015,source:"venue-baseline" };
+export const DEFAULT_TAKER_SLIPPAGE_BPS = 1;
+
+export function takerRoundTripCost(fees?: VenueFees, slipBps = DEFAULT_TAKER_SLIPPAGE_BPS) {
+  return 2 * ((fees?.taker ?? POSITION_RT_COST_PCT / 2) + slipBps / 10_000);
+}
 
 function decimalRate(input:unknown, signed:boolean) {
   if (typeof input!=="number" && (typeof input!=="string" || !input.trim())) return undefined;

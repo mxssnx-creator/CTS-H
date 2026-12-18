@@ -402,7 +402,7 @@ function PositionTable({ compact = false }: { compact?: boolean }) {
         </thead>
         <tbody>
           {positions.slice(0, compact ? 5 : undefined).map((p) => {
-            const pnl = closePnl(p.side, p.entry, p.mark, p.qty);
+            const pnl = closePnl(p.side, p.entry, p.mark, p.qty, p.roundTripCost);
             return (
               <tr key={p.id}>
                 <td>
