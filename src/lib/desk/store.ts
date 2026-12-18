@@ -55,6 +55,7 @@ import {
 } from "./strategies.ts";
 import { closePnl, comboId, positionNotional, stopCappedQty } from "./math.ts";
 import { CANDLE_INTERVALS, isCandleInterval, type CandleInterval } from "./intervals.ts";
+import { LiveGates } from "./live-gates.ts";
 import { createStagedPaper, selectStagedPaperPositions } from "./staged-paper.ts";
 import type { VenueFees } from "./venue-fees.ts";
 
@@ -101,6 +102,9 @@ type ConnectionState = {
   bookInterval: CandleInterval;
   cells: Cell[];
   positions: LivePos[];
+  // Entry gates and Block counts (live-gates.ts), and the shadows of entries the gates held back.
+  liveGates: LiveGates;
+  shadows: LivePos[];
   orders: WorkingOrder[];
   coord: CoordHit[];
   internFills: TapeFill[];
@@ -205,6 +209,8 @@ function initialScope(saved: Preferences = {}): ConnectionState {
     bookInterval: strategies.interval,
     cells: [],
     positions: [],
+    liveGates: new LiveGates(),
+    shadows: [],
     orders: [],
     coord: [],
     internFills: [],
@@ -630,6 +636,7 @@ export const useDesk = create<DeskState>((set, get) => ({
       if (!stagedMode && phase !== "halted" && s.allow.promote_real && cells.some((cell) => cell.validExec && !cell.disabled))
         phase = "performing";
       let positions = s.positions;
+      let shadows = s.shadows;
       let coord = s.coord;
       const scope = positionScope(s.connection);
       const lastEntries = { ...s.lastEntries };
@@ -708,20 +715,26 @@ export const useDesk = create<DeskState>((set, get) => ({
               normalLive: s.allow.enable_normal_live && s.toggles.normal,
               hedge: s.toggles.hedge,
               floors: s.floors,
+              gates: s.liveGates,
+              shadowed: new Set(shadows.map((p) => p.configId ?? "")),
             },
             scope,
           );
+          const executed = add.filter((p) => !p.shadow);
+          const heldBack = add.length - executed.length;
           for (const p of add) lastEntries[`${p.symbol}|${p.indication}`] = barTime[p.symbol]!;
-          if (add.length) {
-            positions = [...positions, ...add];
+          shadows = [...shadows, ...add.filter((p) => p.shadow)];
+          if (heldBack) events = log(events, "gate", `${heldBack} entries held by the gates, run as shadows`);
+          if (executed.length) {
+            positions = [...positions, ...executed];
             coord = [
-              coordHit("open", scope, add.length, 0, "positions stamped to the active scope"),
+              coordHit("open", scope, executed.length, 0, "positions stamped to the active scope"),
               ...coord,
             ].slice(0, 40);
             events = log(
               events,
               "open",
-              `paper +${add.length} ${scope.system}/${scope.connection}`,
+              `paper +${executed.length} ${scope.system}/${scope.connection}`,
             );
             if (actions.axis)
               events = log(events, "axis", `${actions.axis} entries sized from closing evidence`);
@@ -730,6 +743,17 @@ export const useDesk = create<DeskState>((set, get) => ({
             if (s.allow.protect_grid) events = log(events, "protect", "SL+TP armed on owned legs");
           }
         }
+      }
+      if (shadows.length && canAffect(s.connection)) {
+        const marked = markPositions(shadows, prices, {
+          trail: s.allow.trail_1_5 && s.toggles.trailing,
+          dca: false,
+          block: false,
+          equity: BOOK,
+          asOf: ts,
+        });
+        for (const c of marked.closed) settleShadow(s.liveGates, c.pos, c.pnl);
+        shadows = marked.open;
       }
       let closedNet = s.closedNet;
       let liveFills = s.liveFills;
@@ -767,6 +791,7 @@ export const useDesk = create<DeskState>((set, get) => ({
           events = log(events, "block", `${add.symbol} add @ ${add.mark}`);
         for (const c of marked.closed) {
           closedNet += c.pnl;
+          settlePosition(s.liveGates, c.pos, c.pnl, s.strategies);
           if (c.pos.configId)
             recordRelationClose(
               s.relationLedger,
@@ -824,6 +849,7 @@ export const useDesk = create<DeskState>((set, get) => ({
         bookInterval,
         cells,
         positions,
+        shadows,
         orders,
         coord,
         internFills,
@@ -860,6 +886,18 @@ function syncOrders(
   return controlOrders(positions, { protect: s.allow.protect_grid, connection: s.connection });
 }
 
+// Settles a closed position with the entry gates and the Block count it ran at (live-gates.ts), as managedHoldout does.
+function settlePosition(gates: LiveGates, pos: LivePos, pnl: number, strategy: StrategySettings) {
+  if (pos.configId && pos.gate) gates.settle(pos.configId, pnl, pos.gate);
+  if (pos.configId && strategy.block && strategy.blockModel === "count")
+    gates.settleCount(`${pos.configId}|${pos.side}`, pos.blockCount ?? 0, pnl, strategy);
+}
+
+// A shadow feeds only its gate: it never sized a leg, so it has no count.
+function settleShadow(gates: LiveGates, pos: LivePos, pnl: number) {
+  if (pos.configId && pos.gate) gates.settle(pos.configId, pnl, pos.gate);
+}
+
 function closeSome(
   s: DeskState,
   rows: LivePos[],
@@ -877,6 +915,7 @@ function closeSome(
     const realized = pnl + (p.realized ?? 0);
     if (fraction === 1 && p.configId)
       recordRelationClose(s.relationLedger, p.configId, p.symbol, p.side, realized, p.interval);
+    if (fraction === 1) settlePosition(s.liveGates, p, pnl, s.strategies);
     changes.set(
       p.id,
       fraction < 1 ? { ...p, qty: p.qty - quantity, plan: undefined, realized } : null,

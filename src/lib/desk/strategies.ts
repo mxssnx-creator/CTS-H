@@ -1,6 +1,7 @@
 import { DEFAULT_TRAILS, type TrailSettings } from "./management.ts";
 import { INDICATIONS, LEGACY_INDICATIONS, MAX_MINUTE_MARKETS, MAX_MUL, MODEL_STOP_RISK, type Indication } from "./constants.ts";
 import { closePnl, profitFactor } from "./math.ts";
+import { normalizeBlockSteps, normalizePfRatio } from "./block-count.ts";
 import { isCandleInterval, type CandleInterval } from "./intervals.ts";
 
 export const STRATEGY_TYPES = ["axis", "block", "dca", "relate"] as const;
@@ -70,6 +71,24 @@ export type StrategySettings = TrailSettings &
     microReplayGate: boolean;
     stagedPaper: boolean;
     interval: CandleInterval;
+    // Block count model (CTS-K-N). Optional and deliberately absent from DEFAULT_STRATEGIES: a configuration that does
+    // not set them keeps its settings JSON. Undefined blockModel is "scale", the scale-in plan in managedEntry / adjustPosition.
+    blockModel?: "scale" | "count" | "recovery";
+    blockSteps?: number;
+    blockPfRatio?: number;
+    blockMinSamples?: number;
+    blockLookback?: number;
+    // Block recovery only: active skip, 0..3 steps (K-N's "Active").
+    blockActiveSkip?: number;
+    // Axis (K-N gate). "scale" is the size-up; "gate" admits and pauses entries from the configuration's outcomes.
+    axisModel?: "scale" | "gate";
+    axisPrev?: number;
+    axisLast?: number;
+    axisCont?: number;
+    axisPause?: number;
+    // Per-set max hold from the set's own take-profit holds (hold-calc.ts), recalculated every holdSamples closes. Off by default.
+    holdAuto?: boolean;
+    holdSamples?: number;
   };
 
 // Keep the tested core indicators active by default. New/imported and research families
@@ -197,6 +216,32 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
   if(config.autoPauseMinBars>config.autoPauseMaxBars)
     [config.autoPauseMinBars,config.autoPauseMaxBars]=[config.autoPauseMaxBars,config.autoPauseMinBars];
   if (config.interval === "1m") config.marketCount = Math.min(config.marketCount, MAX_MINUTE_MARKETS);
+  if (input.blockModel === "scale" || input.blockModel === "count" || input.blockModel === "recovery")
+    config.blockModel = input.blockModel;
+  if (input.holdAuto === true) config.holdAuto = true;
+  if (typeof input.holdSamples === "number" && Number.isFinite(input.holdSamples))
+    config.holdSamples = Math.min(30, Math.max(2, Math.round(input.holdSamples)));
+  if (input.axisModel === "scale" || input.axisModel === "gate") config.axisModel = input.axisModel;
+  const bounded = (raw: unknown, lo: number, hi: number) =>
+    typeof raw === "number" && Number.isFinite(raw) ? Math.min(hi, Math.max(lo, Math.round(raw))) : undefined;
+  // Set only when given: an absent key keeps the configuration's settings JSON unchanged.
+  for (const [key, value] of [
+    ["axisPrev", bounded(input.axisPrev, 1, 50)],
+    ["axisLast", bounded(input.axisLast, 0, 50)],
+    ["axisCont", bounded(input.axisCont, 1, 8)],
+    ["axisPause", bounded(input.axisPause, 0, 8)],
+    ["blockActiveSkip", bounded(input.blockActiveSkip, 0, 3)],
+  ] as const) {
+    if (value !== undefined) config[key] = value;
+  }
+  if (typeof input.blockSteps === "number" && Number.isFinite(input.blockSteps))
+    config.blockSteps = normalizeBlockSteps(input.blockSteps);
+  if (typeof input.blockPfRatio === "number" && Number.isFinite(input.blockPfRatio))
+    config.blockPfRatio = normalizePfRatio(input.blockPfRatio);
+  if (typeof input.blockMinSamples === "number" && Number.isFinite(input.blockMinSamples))
+    config.blockMinSamples = Math.min(30, Math.max(1, Math.round(input.blockMinSamples)));
+  if (typeof input.blockLookback === "number" && Number.isFinite(input.blockLookback))
+    config.blockLookback = Math.min(50, Math.max(1, Math.round(input.blockLookback)));
   if (input.blockMode === "additive" || input.blockMode === "shared")
     config.blockMode = input.blockMode;
   if (input.relateMode === "additive" || input.relateMode === "shared")
