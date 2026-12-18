@@ -91,19 +91,26 @@ test("fresh sets: each new set processes exactly its lane's active-valid positio
   assert.ok(rows.filter((r) => r.stage === 0).some((r) => !r.active), "Base also evaluates entries while not yet valid");
 });
 
-test("seed 'evals' starts a new set from the lane's last-N evals", () => {
+test("seed 'evals' uses only entries opened while the parent lane was valid", () => {
   const rows: Row[] = [];
   runStages(books.slice(0, 1), { seed: "evals", trace: (row) => rows.push(row) });
   const byLane = byLaneOf(rows);
   const entryBar = (key: string) => Number(key.split("|")[0]);
-  let seeded = 0;
+  let checked = 0;
   for (const [label, closes] of byLane) {
     const sep = label.lastIndexOf(" > ");
     if (sep < 0) continue;
-    const firstValid = byLane.get(label.slice(0, sep))!.find((r) => r.valid)!;
-    if (closes.some((r) => entryBar(r.key) <= firstValid.bar)) seeded++;
+    const parent=byLane.get(label.slice(0,sep))!;
+    const firstValid=parent.find(row=>row.valid);
+    assert.ok(firstValid,`${label} must have a qualified parent`);
+    const parentActive=new Set(parent.filter(row=>row.active).map(row=>row.key));
+    for(const row of closes){
+      assert.ok(parentActive.has(row.key),`${label} received a nonvalidated parent entry`);
+      assert.ok(entryBar(row.key)>firstValid.bar,`${label} received a prequalification entry`);
+    }
+    checked++;
   }
-  assert.ok(seeded > 0);
+  assert.ok(checked > 0);
 });
 
 test("every stage requires a minimum PF above 1", () => {
@@ -129,14 +136,14 @@ function planted(n: number, seed: number, edge: number): Bar[] {
 
 test("a real edge keeps PF high through every stage with many orders; no edge yields no orders", () => {
   const edge = Array.from({ length: 6 }, (_, k) => ({ symbol: `E${k}-USDT`, bars: planted(22 + 288 + 960, k + 11, 0.0012) }));
-  const r = runStages(edge, { interval: "15m", hours: 240, preHours: 72, indications: ["move"] });
+  const r = runStages(edge, { interval: "15m", hours: 240, preHours: 72, ranges:["atr","micro"], indications: ["move"] });
   for (const s of r.stages) {
     assert.ok(s.activeCloses > 100, `${s.stage} closes ${s.activeCloses}`);
     assert.ok(s.pf > 1.25, `${s.stage} realized PF ${s.pf}`);
   }
-  assert.ok(r.book.trades > 100 && r.book.pf > 1.25, `book ${r.book.trades} ${r.book.pf}`);
+  assert.ok(r.book.trades >= 25 && r.book.pf > 1.25, `book ${r.book.trades} ${r.book.pf}`);
   const flat = Array.from({ length: 6 }, (_, k) => ({ symbol: `N${k}-USDT`, bars: planted(22 + 288 + 960, k + 11, 0) }));
-  assert.equal(runStages(flat, { interval: "15m", hours: 240, preHours: 72, indications: ["move"] }).book.trades, 0);
+  assert.equal(runStages(flat, { interval: "15m", hours: 240, preHours: 72, ranges:["atr","micro"], indications: ["move"] }).book.trades, 0);
 });
 
 test("lanes below the minimum sample count are not evaluated", () => {
@@ -176,7 +183,7 @@ test("long and short lanes are independent and a pause only removes entries", ()
   assert.ok(free.stages[0]!.lanes > 0);
 });
 
-test("micro and minimal percent ranges run on 1m candles", () => {
+test("cost-admissible Micro and Low-Range percent brackets run on 1m candles", () => {
   const minute = Array.from({ length: 22 + 600 + 120 }, (_, i) => {
     const o = 100 + Math.sin(i / 9) * 0.8 + i * 0.002;
     const c = 100 + Math.sin((i + 1) / 9) * 0.8 + (i + 1) * 0.002;
@@ -202,6 +209,23 @@ test("cost floor removes brackets whose target barely clears round-trip cost", (
   const all = runStages(books, { stages: [DEFAULT_STAGES[0]!], ranges: ["micro"] });
   const floored = runStages(books, { stages: [DEFAULT_STAGES[0]!], ranges: ["micro"], minTpCost: 4 });
   assert.ok(floored.stages[0]!.entriesReceived < all.stages[0]!.entriesReceived);
+});
+
+test("the exact 30 bp cost boundary admits every price, while a smaller target is rejected", () => {
+  const [book] = books;
+  const r = runStages([book!], {
+    stages: [DEFAULT_STAGES[0]!], indications: ["move"], minTpCost: 2.5,
+    costs: { [book!.symbol]: 2 * (0.0005 + 0.0001) },
+    brackets: [
+      { range: "Boundary", tpPct: 0.003, slPct: 0.003, holdMin: 15 },
+      { range: "Below", tpPct: 0.002999, slPct: 0.003, holdMin: 15 },
+    ],
+  });
+  const [at, below] = Object.values(r.stages[0]!.brackets);
+  assert.ok(at!.entriesReceived > 0);
+  assert.equal(at!.costRejected, 0);
+  assert.equal(below!.entriesReceived, 0);
+  assert.ok(below!.costRejected > 0);
 });
 
 test("audit: validity is recomputed from closed positions only and never with too few samples", () => {

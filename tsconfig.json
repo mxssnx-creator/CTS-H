@@ -34,6 +34,13 @@
     "server",
     "scripts/cts-h.ts",
     "scripts/cts-h-calibrate.ts",
-    "scripts/cts-h-replay.ts"
+    "scripts/cts-h-replay.ts",
+    "scripts/cts-h-stages.ts",
+    "scripts/cts-h-stages-tune.ts",
+    "scripts/cts-h-pullback-study.ts",
+    "scripts/cts-h-portfolio-lab.ts",
+    "scripts/cts-h-portfolio-walk-forward.ts",
+    "scripts/cts-h-hyperliquid-feed.ts",
+    "scripts/cts-h-quote-lab.ts"
   ]
 }

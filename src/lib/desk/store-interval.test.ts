@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK } from "./constants.ts";
+import { BOOK, LEGACY_INDICATIONS } from "./constants.ts";
 import { SYSTEM_ID } from "./coord.ts";
 import { normalizeStrategies } from "./strategies.ts";
 import { mergeSnapshots } from "./snapshot.ts";
 import { useDesk, type SnapBook } from "./store.ts";
 import { barSignature, type Cell, type LivePos } from "./process.ts";
+
+const standardIndications=LEGACY_INDICATIONS;
 
 function book(interval: number): SnapBook {
   const now = Date.now();
@@ -42,7 +44,7 @@ test("timeframe changes retain owned positions and restore interval settings", (
   useDesk.getState().setStrategies({ interval: "15m" });
   assert.equal(useDesk.getState().bookInterval, "1h");
   assert.equal(useDesk.getState().positions[0]?.id, "owned");
-  assert.deepEqual(useDesk.getState().strategies.enabledIndications, ["macd"]);
+  assert.deepEqual(useDesk.getState().strategies.enabledIndications, standardIndications);
   assert.equal(useDesk.getState().strategies.microReselectHours, 24);
   useDesk.getState().manual(-1);
   assert.equal(useDesk.getState().positions.length, 1);
@@ -58,7 +60,7 @@ test("timeframe changes retain owned positions and restore interval settings", (
   useDesk.getState().setStrategies({ microTargetCosts: 2.2 });
   useDesk.getState().setStrategies({ interval: "1h" });
   assert.equal(useDesk.getState().strategies.volumeFactor, 1.5);
-  assert.deepEqual(useDesk.getState().strategies.enabledIndications, ["break", "ema", "rangeFade"]);
+  assert.deepEqual(useDesk.getState().strategies.enabledIndications, standardIndications);
   useDesk.getState().setStrategies({ interval: "15m" });
   assert.equal(useDesk.getState().strategies.microTargetCosts, 2.2);
 });
@@ -69,6 +71,7 @@ test("retired markets continue receiving quotes without being scored on old cand
   const btc = { ...book(900_000), candleInterval: "15m" as const };
   const old = book(3_600_000);
   const near: SnapBook = { ...old, symbol: "NEAR-USDT", candleInterval: "1h",
+    fees: { taker: .0005, maker: .0002, source: "contract" },
     quote: { ...old.quote, symbol: "NEAR-USDT", last: 101 } };
   const pos: LivePos = {
     id: "retained", symbol: "NEAR-USDT", side: 1, qty: 1, qtyBase: 1,
@@ -87,8 +90,9 @@ test("retired markets continue receiving quotes without being scored on old cand
   useDesk.getState().ingest(snap, Date.now());
   assert.equal(useDesk.getState().positions[0]?.mark, 101);
   assert.ok(useDesk.getState().cells.every((cell) => cell.symbol === "BTC-USDT"));
-  const updated: SnapBook = { ...near, bars: [], quote: { ...near.quote, last: 103, exchangeTime: Date.now() + 1 } };
+  const updated: SnapBook = { ...near, bars: [], fees: undefined, quote: { ...near.quote, last: 103, exchangeTime: Date.now() + 1 } };
   const next = mergeSnapshots(useDesk.getState().books, [btc, updated], false, false, held);
+  assert.deepEqual(next.find(book=>book.symbol===near.symbol)?.fees,near.fees);
   useDesk.getState().ingest(next, Date.now() + 1);
   assert.equal(useDesk.getState().positions[0]?.mark, 103);
   assert.ok(useDesk.getState().cells.every((cell) => cell.symbol === "BTC-USDT"));
@@ -100,7 +104,7 @@ test("retired markets continue receiving quotes without being scored on old cand
 });
 
 test("market count is bounded by the interval's candle rate", () => {
-  assert.equal(normalizeStrategies({ interval: "1m", marketCount: 60 }).marketCount, 32);
+  assert.equal(normalizeStrategies({ interval: "1m", marketCount: 60 }).marketCount, 50);
   assert.equal(normalizeStrategies({ interval: "5m", marketCount: 60 }).marketCount, 60);
   assert.equal(normalizeStrategies({ interval: "15m", marketCount: 0 }).marketCount, 1);
 });
@@ -130,9 +134,9 @@ test("stale closed candles cannot open a paper entry even with a fresh quote", (
   const stale = { ...fresh, bars: fresh.bars.map((bar) => ({ ...bar, t: bar.t - 2 * hour })) };
   const candidate = (cursorT: number): Cell => ({
     id: "BTC-USDT|move|test", symbol: "BTC-USDT", indication: "move", tpAtr: 1,
-    slOfTp: 1, liveFloor: true, coordination: "fixed", n: 8, wins: 8,
+    slOfTp: 1, liveFloor: true, coordination: "fixed", n: 25, wins: 25,
     gw: 8, gl: 1, net: 7, pf: 8, validExec: true, disabled: false,
-    lastN: [1, 1, 1, 1, 1, 1, 1, 1], cursorT, side: 1, signal: 1, leg: null,
+    lastN: Array(25).fill(1), cursorT, side: 1, signal: 1, leg: null,
   });
   useDesk.setState({
     connection: "bingx-public", strategies: normalizeStrategies({ interval: "1h", marketCount: 1 }),
@@ -144,8 +148,12 @@ test("stale closed candles cannot open a paper entry even with a fresh quote", (
   });
   useDesk.getState().ingest([stale], now);
   assert.equal(useDesk.getState().positions.length, 0);
-  useDesk.setState({ books: [fresh], cells: [candidate(fresh.bars.at(-1)!.t)],
+  const ready = candidate(fresh.bars.at(-1)!.t);
+  useDesk.setState({ books: [fresh], cells: [{ ...ready, n: 24, lastN: ready.lastN.slice(1) }],
     barSig: barSignature([fresh]), lastEntries: {} });
+  useDesk.getState().ingest([fresh], now);
+  assert.equal(useDesk.getState().positions.length, 0);
+  useDesk.setState({ cells: [ready], lastEntries: {} });
   useDesk.getState().ingest([fresh], now);
   assert.equal(useDesk.getState().positions.length, 1);
 });

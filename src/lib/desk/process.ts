@@ -1,5 +1,8 @@
+import { finalExecutionGate, lastExecutionPf } from "./execution-gate.ts";
 import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
 import {
+  DEFAULT_FLOORS,
+  DEFAULT_PREHISTORY_HOURS,
   INDICATIONS,
   LEGACY_INDICATIONS,
   NEW_INDICATIONS,
@@ -7,6 +10,7 @@ import {
   type ResearchIndication,
   LASTN,
   LIVE_SHORT,
+  MAX_PREHISTORY_HOURS,
   MAX_HOLD,
   MAX_LIVE_LEGS,
   MAX_MUL,
@@ -132,6 +136,7 @@ export type LivePos = {
   realized?: number;
   interval?: CandleInterval;
   maxHoldBars?: number;
+  roundTripCost?: number;
   hold: number;
   dca: number;
   openedAt: number;
@@ -165,6 +170,16 @@ export type Series = {
   mid: number[];
   sd: number[];
   vol: number[];
+  adx14: number[];
+  plusDi14: number[];
+  minusDi14: number[];
+  psarSide: number[];
+  stochasticK: number[];
+  stochasticD: number[];
+  cci20: number[];
+  obv: number[];
+  obvEma20: number[];
+  vwap60: number[];
 };
 
 const PF_NO_LOSS_NEAR = 3.999;
@@ -328,8 +343,143 @@ function bbSeries(bars: Bar[], n = 20): { mid: number[]; sd: number[] } {
   return { mid, sd };
 }
 
+function wilderValues(values: number[], period: number, start = 0): number[] {
+  const out = new Array<number>(values.length).fill(0);
+  if (values.length - start < period) return out;
+  let value = 0;
+  for (let i = start; i < start + period; i++) value += values[i]!;
+  value /= period;
+  out[start + period - 1] = value;
+  for (let i = start + period; i < values.length; i++) {
+    value = (value * (period - 1) + values[i]!) / period;
+    out[i] = value;
+  }
+  return out;
+}
+
+function directionalSeries(bars: Bar[], period = 14) {
+  const tr = new Array<number>(bars.length).fill(0);
+  const plus = new Array<number>(bars.length).fill(0);
+  const minus = new Array<number>(bars.length).fill(0);
+  for (let i = 1; i < bars.length; i++) {
+    const bar = bars[i]!;
+    const prior = bars[i - 1]!;
+    const up = bar.h - prior.h;
+    const down = prior.l - bar.l;
+    tr[i] = Math.max(bar.h - bar.l, Math.abs(bar.h - prior.c), Math.abs(bar.l - prior.c));
+    plus[i] = up > down && up > 0 ? up : 0;
+    minus[i] = down > up && down > 0 ? down : 0;
+  }
+  const smoothTr = wilderValues(tr, period, 1);
+  const smoothPlus = wilderValues(plus, period, 1);
+  const smoothMinus = wilderValues(minus, period, 1);
+  const plusDi = new Array<number>(bars.length).fill(0);
+  const minusDi = new Array<number>(bars.length).fill(0);
+  const dx = new Array<number>(bars.length).fill(0);
+  for (let i = period; i < bars.length; i++) {
+    const range = smoothTr[i]!;
+    plusDi[i] = range > 0 ? 100 * smoothPlus[i]! / range : 0;
+    minusDi[i] = range > 0 ? 100 * smoothMinus[i]! / range : 0;
+    const sum = plusDi[i]! + minusDi[i]!;
+    dx[i] = sum > 0 ? 100 * Math.abs(plusDi[i]! - minusDi[i]!) / sum : 0;
+  }
+  return { plusDi, minusDi, adx: wilderValues(dx, period, period) };
+}
+
+function psarDirection(bars: Bar[]): number[] {
+  const out = new Array<number>(bars.length).fill(0);
+  if (bars.length < 3) return out;
+  let side: Side = bars[1]!.c >= bars[0]!.c ? 1 : -1;
+  let extreme = side === 1 ? Math.max(bars[0]!.h, bars[1]!.h) : Math.min(bars[0]!.l, bars[1]!.l);
+  let sar = side === 1 ? Math.min(bars[0]!.l, bars[1]!.l) : Math.max(bars[0]!.h, bars[1]!.h);
+  let factor = 0.02;
+  out[1] = side;
+  for (let i = 2; i < bars.length; i++) {
+    const bar = bars[i]!;
+    const prior = bars[i - 1]!;
+    const earlier = bars[i - 2]!;
+    const proposed = sar + factor * (extreme - sar);
+    sar = side === 1
+      ? Math.min(proposed, prior.l, earlier.l)
+      : Math.max(proposed, prior.h, earlier.h);
+    if ((side === 1 && bar.l < sar) || (side === -1 && bar.h > sar)) {
+      side = side === 1 ? -1 : 1;
+      sar = extreme;
+      extreme = side === 1 ? bar.h : bar.l;
+      factor = 0.02;
+    } else {
+      const nextExtreme = side === 1 ? bar.h : bar.l;
+      if (side * (nextExtreme - extreme) > 0) {
+        extreme = nextExtreme;
+        factor = Math.min(0.2, factor + 0.02);
+      }
+    }
+    out[i] = side;
+  }
+  return out;
+}
+
+function oscillatorSeries(bars: Bar[]) {
+  const k = new Array<number>(bars.length).fill(50);
+  const d = new Array<number>(bars.length).fill(50);
+  const cci = new Array<number>(bars.length).fill(0);
+  const obv = new Array<number>(bars.length).fill(0);
+  const vwap = new Array<number>(bars.length).fill(0);
+  let weighted = 0, volume = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const start = Math.max(0, i - 13);
+    let high = -Infinity, low = Infinity;
+    for (let j = start; j <= i; j++) {
+      high = Math.max(high, bars[j]!.h);
+      low = Math.min(low, bars[j]!.l);
+    }
+    k[i] = high > low ? 100 * (bars[i]!.c - low) / (high - low) : 50;
+    if (i >= 2) d[i] = (k[i]! + k[i - 1]! + k[i - 2]!) / 3;
+
+    const cciStart = Math.max(0, i - 19);
+    let typicalTotal = 0;
+    for (let j = cciStart; j <= i; j++) {
+      const sample = bars[j]!;
+      typicalTotal += (sample.h + sample.l + sample.c) / 3;
+    }
+    const sampleCount = i - cciStart + 1;
+    const mean = typicalTotal / sampleCount;
+    let deviationTotal = 0;
+    for (let j = cciStart; j <= i; j++) {
+      const sample = bars[j]!;
+      deviationTotal += Math.abs((sample.h + sample.l + sample.c) / 3 - mean);
+    }
+    const deviation = deviationTotal / sampleCount;
+    const current = (bars[i]!.h + bars[i]!.l + bars[i]!.c) / 3;
+    cci[i] = deviation > 0 ? (current - mean) / (0.015 * deviation) : 0;
+
+    if (i > 0) obv[i] = obv[i - 1]! + Math.sign(bars[i]!.c - bars[i - 1]!.c) * bars[i]!.v;
+    const bar = bars[i]!;
+    weighted += ((bar.h + bar.l + bar.c) / 3) * bar.v;
+    volume += bar.v;
+    if (i >= 60) {
+      const old = bars[i - 60]!;
+      weighted -= ((old.h + old.l + old.c) / 3) * old.v;
+      volume -= old.v;
+    }
+    vwap[i] = volume > 0 ? weighted / volume : bars[i]!.c;
+  }
+  return { stochasticK: k, stochasticD: d, cci20: cci, obv, vwap60: vwap };
+}
+
+function emaValues(values: number[], n: number): number[] {
+  const out = new Array<number>(values.length).fill(0);
+  if (!values.length) return out;
+  const k = 2 / (n + 1);
+  out[0] = values[0]!;
+  for (let i = 1; i < values.length; i++) out[i] = values[i]! * k + out[i - 1]! * (1 - k);
+  return out;
+}
+
 export function buildSeries(bars: Bar[]): Series {
   const { mid, sd } = bbSeries(bars);
+  const directional = directionalSeries(bars);
+  const oscillators = oscillatorSeries(bars);
   return {
     atr: atrSeries(bars),
     ema9: emaSeries(bars, 9),
@@ -339,10 +489,16 @@ export function buildSeries(bars: Bar[]): Series {
     rsi: rsiSeries(bars),
     mid,
     sd,
+    adx14: directional.adx,
+    plusDi14: directional.plusDi,
+    minusDi14: directional.minusDi,
+    psarSide: psarDirection(bars),
+    ...oscillators,
     vol: emaSeries(
       bars.map((b) => ({ ...b, c: b.v })),
       20,
     ),
+    obvEma20: emaValues(oscillators.obv, 20),
   };
 }
 
@@ -358,8 +514,17 @@ const researchProfiles = {
   baseTrendEfficiency: signalProfile("trend/10/5+15+30/efficiency-strict")!,
   baseBreakoutActivity: signalProfile("breakout/20/1/recent-activity")!,
   baseBreakoutConfirmed: signalProfile("breakout/10/5+15/plain")!,
+  baseSprintActivity: signalProfile("breakout/10/1/recent-activity")!,
 };
 const researchTraces = new WeakMap<Series, { bars: Bar[]; traces: Record<ResearchIndication, Int8Array> }>();
+const indicationTraces = new WeakMap<Series, { bars: Bar[]; values: Map<Indication, Int8Array> }>();
+const SIGNAL_SOURCE_GROUPS: readonly (readonly Indication[])[] = [
+  ["direction", "ema", "adxTrend", "psarReversal"],
+  ["move", "momentumPullback", "rsiRecovery", "macd"],
+  ["break", "volumeBreak", "squeezeBreak"],
+  ["rsi", "bollinger", "rangeFade", "stochasticReclaim", "cciReversion"],
+  ["active", "obvTrend", "vwapCross"],
+];
 function isResearchIndication(indication: Indication): indication is ResearchIndication {
   return Object.hasOwn(researchProfiles, indication);
 }
@@ -373,6 +538,7 @@ function researchSignal(indication: ResearchIndication, bars: Bar[], series: Ser
       baseTrendEfficiency: new Int8Array(bars.length),
       baseBreakoutActivity: new Int8Array(bars.length),
       baseBreakoutConfirmed: new Int8Array(bars.length),
+      baseSprintActivity: new Int8Array(bars.length),
     };
     const state = {};
     for (const [index, bar] of bars.entries()) {
@@ -386,6 +552,26 @@ function researchSignal(indication: ResearchIndication, bars: Bar[], series: Ser
 }
 
 export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Side | 0 {
+  if (i < 21 || i >= bars.length) return 0;
+  let cache = indicationTraces.get(s);
+  if (!cache || cache.bars !== bars) {
+    cache = { bars, values: new Map() };
+    indicationTraces.set(s, cache);
+  }
+  let values = cache.values.get(ind);
+  if (!values) {
+    values = new Int8Array(bars.length);
+    values.fill(2);
+    cache.values.set(ind, values);
+  }
+  const cached = values[i]!;
+  if (cached !== 2) return cached as Side | 0;
+  const side = calculateSignalAt(ind, bars, s, i);
+  values[i] = side;
+  return side;
+}
+
+function calculateSignalAt(ind: Indication, bars: Bar[], s: Series, i: number): Side | 0 {
   if (i < 21 || i >= bars.length) return 0;
   if (isResearchIndication(ind)) return researchSignal(ind, bars, s, i);
   const b = bars[i]!;
@@ -429,6 +615,69 @@ export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Si
       const current = s.rsi[i]!;
       if (previous < 45 && current >= 45 && s.ema9[i]! > s.ema21[i]!) return 1;
       if (previous > 55 && current <= 55 && s.ema9[i]! < s.ema21[i]!) return -1;
+      return 0;
+    }
+    case "adxTrend": {
+      const current = s.adx14[i] ?? 0;
+      const previous = s.adx14[i - 1] ?? 0;
+      const side = (s.plusDi14[i] ?? 0) > (s.minusDi14[i] ?? 0) ? 1
+        : (s.minusDi14[i] ?? 0) > (s.plusDi14[i] ?? 0) ? -1 : 0;
+      const priorSide = (s.plusDi14[i - 1] ?? 0) > (s.minusDi14[i - 1] ?? 0) ? 1
+        : (s.minusDi14[i - 1] ?? 0) > (s.plusDi14[i - 1] ?? 0) ? -1 : 0;
+      return current >= 22 && side !== 0 && (previous < 20 || side !== priorSide) ? side : 0;
+    }
+    case "psarReversal": {
+      const side = (s.psarSide[i] ?? 0) as Side | 0;
+      return side !== 0 && side !== s.psarSide[i - 1] ? side : 0;
+    }
+    case "stochasticReclaim": {
+      const currentK = s.stochasticK[i] ?? 50;
+      const previousK = s.stochasticK[i - 1] ?? 50;
+      const currentD = s.stochasticD[i] ?? 50;
+      const previousD = s.stochasticD[i - 1] ?? 50;
+      if (previousK <= previousD && currentK > currentD && Math.min(previousK, currentK) <= 20) return 1;
+      if (previousK >= previousD && currentK < currentD && Math.max(previousK, currentK) >= 80) return -1;
+      return 0;
+    }
+    case "obvTrend": {
+      const previous = (s.obv[i - 1] ?? 0) - (s.obvEma20[i - 1] ?? 0);
+      const current = (s.obv[i] ?? 0) - (s.obvEma20[i] ?? 0);
+      const aligned = bars[i]!.c - bars[Math.max(0, i - 3)]!.c;
+      if (previous <= 0 && current > 0 && aligned > 0) return 1;
+      if (previous >= 0 && current < 0 && aligned < 0) return -1;
+      return 0;
+    }
+    case "cciReversion": {
+      const previous = s.cci20[i - 1] ?? 0;
+      const current = s.cci20[i] ?? 0;
+      if (previous < -100 && current >= -100) return 1;
+      if (previous > 100 && current <= 100) return -1;
+      return 0;
+    }
+    case "vwapCross": {
+      const priorClose = bars[i - 1]!.c;
+      const priorVwap = s.vwap60[i - 1] ?? priorClose;
+      const currentVwap = s.vwap60[i] ?? b.c;
+      const averageVolume = s.vol[i] ?? 0;
+      if (priorClose <= priorVwap && b.c > currentVwap && impulse > 0.1 && b.v >= averageVolume * 0.75) return 1;
+      if (priorClose >= priorVwap && b.c < currentVwap && impulse < -0.1 && b.v >= averageVolume * 0.75) return -1;
+      return 0;
+    }
+    case "signals": {
+      const familyVotes = (index: number) => {
+        let long = 0, short = 0;
+        for (const group of SIGNAL_SOURCE_GROUPS) {
+          const votes = group.map((source) => signalAt(source, bars, s, index)).filter((side) => side !== 0);
+          if (votes.includes(1) && votes.includes(-1)) continue;
+          if (votes.includes(1)) long++;
+          if (votes.includes(-1)) short++;
+        }
+        return { long, short };
+      };
+      const current = familyVotes(i);
+      const prior = familyVotes(i - 1);
+      if (current.long >= 2 && current.short === 0 && prior.long < 2) return 1;
+      if (current.short >= 2 && current.long === 0 && prior.short < 2) return -1;
       return 0;
     }
     case "pullback": {
@@ -572,6 +821,20 @@ export function indicationBoard(bars: Bar[]): IndicationRow[] {
                           ? `Volume ${b.v.toFixed(2)} · range and volatility filter`
                           : name === "momentumPullback" || name === "rsiRecovery"
                             ? `RSI ${series.rsi[i]!.toFixed(1)} · EMA trend`
+                          : name === "adxTrend"
+                            ? `ADX ${series.adx14[i]!.toFixed(1)} · +DI ${series.plusDi14[i]!.toFixed(1)} / −DI ${series.minusDi14[i]!.toFixed(1)}`
+                            : name === "psarReversal"
+                              ? `PSAR direction ${series.psarSide[i]}`
+                              : name === "stochasticReclaim"
+                                ? `%K ${series.stochasticK[i]!.toFixed(1)} · %D ${series.stochasticD[i]!.toFixed(1)}`
+                                : name === "obvTrend"
+                                  ? `OBV ${series.obv[i]!.toFixed(0)} vs EMA ${series.obvEma20[i]!.toFixed(0)}`
+                                  : name === "cciReversion"
+                                    ? `CCI ${series.cci20[i]!.toFixed(1)}`
+                                    : name === "vwapCross"
+                                      ? `close vs rolling VWAP ${(b.c / (series.vwap60[i] || b.c) - 1) * 100}%`
+                                      : name === "signals"
+                                        ? "two or more aligned source families"
                         : `vol ${b.v.toFixed(2)} vs ema ${series.vol[i]!.toFixed(2)}`;
     return { name, side, detail };
   });
@@ -622,6 +885,12 @@ function passedBase(cell: Cell, floors: Floors, settings?: PfSettings) {
   );
 }
 
+function cellExecutionGate(cell: Cell, floors: Floors, settings?: PfSettings) {
+  const { lastN } = cell;
+  return finalExecutionGate(lastN.length, (offset) => lastN[lastN.length - 1 - offset]!,
+    requiredPf(Math.max(floors.base, floors.short, floors.overall), LASTN.exec, settings));
+}
+
 export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
   const recent = Math.max(0, cell.lastN.length - LASTN.valid);
   const suspension = Math.max(0, cell.lastN.length - LASTN.disable);
@@ -654,7 +923,9 @@ export function gateCell(cell: Cell, floors: Floors, settings?: PfSettings) {
     cell.lastN.length - suspension < Math.max(3, Math.ceil(required / 2)) ||
     (suspensionNet > 0 &&
       profitFactor(recentGains, recentLosses) >= Math.max(floors.base, floors.short, 1));
-  cell.validExec = cell.liveFloor && proven && pass && followThrough;
+  cell.validExec =
+    cell.liveFloor && proven && pass && followThrough &&
+    cellExecutionGate(cell, floors, settings) === "passed";
   cell.disabled =
     !cell.validExec && cell.lastN.length - suspension >= LASTN.minSamples && suspensionNet < 0;
 }
@@ -719,43 +990,41 @@ function advance(
   interval: CandleInterval,
   push: (fill: TapeFill) => void,
 ) {
-  const start = Math.max(from, 22);
+  const start = Math.max(from, WARMUP);
+  const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000 && trailRules
+    ? Math.ceil(trailRules.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
+    : MAX_HOLD;
   for (let i = start; i < bars.length; i++) {
     const b = bars[i]!;
-    const a = Math.max(atr[i] ?? 0, b.c * 0.0004);
+    cell.cursorT = b.t;
     if (!cell.leg) {
-      const side = sides[i] ?? 0;
-      cell.cursorT = b.t;
+      // The coordinated shadow tape uses the same prior-close signal and next open as replay.
+      const signalBar = coordinated ? i - 1 : i;
+      const side = sides[signalBar] ?? 0;
       if (!side) continue;
-      const tpDist = targetDistance(cell.tpAtr, a, b.c, POSITION_RT_COST_PCT,
+      const entry = coordinated ? b.o : b.c;
+      const a = coordinated ? (atr[signalBar] ?? 0) : Math.max(atr[i] ?? 0, b.c * 0.0004);
+      const tpDist = targetDistance(cell.tpAtr, a, entry, POSITION_RT_COST_PCT,
         CANDLE_INTERVALS[interval] <= 15 * 60_000 ? trailRules?.microTargetCosts : 0);
       const slDist = cell.slOfTp * tpDist;
-      const tp = b.c + side * tpDist;
-      const sl = b.c - side * slDist;
+      const tp = entry + side * tpDist;
+      const sl = entry - side * slDist;
       if (!(tp > 0 && sl > 0)) continue;
       const planned = coordinated
         ? notional * sizeAfterLosses(cell.lastN.at(-2), cell.lastN.at(-1))
         : notional;
       cell.side = side;
       cell.leg = {
-        side,
-        entry: b.c,
-        tp,
-        sl,
+        side, entry, tp, sl,
         qty: capped
-          ? stopCappedQty(planned, b.c, slDist, POSITION_RT_COST_PCT, coordinated ? side : 0)
-          : notional / b.c,
+          ? stopCappedQty(planned, entry, slDist, POSITION_RT_COST_PCT, coordinated ? side : 0)
+          : notional / entry,
         hold: 0,
       };
-      continue;
+      if (!coordinated) continue;
     }
     const leg = cell.leg;
-    leg.hold += 1;
-    const maxHold = CANDLE_INTERVALS[interval] <= 15 * 60_000 && trailRules
-      ? Math.ceil(trailRules.microHoldMinutes * 60_000 / CANDLE_INTERVALS[interval])
-      : MAX_HOLD;
-    const hit = exitOnBar(leg.side, leg.tp, leg.sl, b, leg.hold, maxHold);
-    cell.cursorT = b.t;
+    const hit = exitOnBar(leg.side, leg.tp, leg.sl, b, ++leg.hold, maxHold);
     if (!hit) {
       if (coordinated)
         advanceProtection(leg, b, cell.coordination ?? "fixed", POSITION_RT_COST_PCT, trailRules);
@@ -849,9 +1118,10 @@ export function syncBooks(
     const excluded = excludedConfigurations(step === REPLAY_HOUR ? connection : undefined, lastT + step);
     const series = buildSeries(bars);
     const sides = {} as Record<Indication, Array<Side | 0>>;
+    const coordinatedSignalStart = options?.coordinated ? WARMUP - 1 : WARMUP;
     for (const indication of indications) {
       const row: Array<Side | 0> = new Array(bars.length).fill(0);
-      for (let i = WARMUP; i < bars.length; i++) row[i] = signalAt(indication, bars, series, i);
+      for (let i = coordinatedSignalStart; i < bars.length; i++) row[i] = signalAt(indication, bars, series, i);
       sides[indication] = row;
     }
     for (const config of configs) {
@@ -936,13 +1206,21 @@ export function openFromPerforming(
     )
     .filter((c) => opts.normalLive || c.indication !== "direction")
     .filter((c) => opts.trailing !== false || !c.coordination || c.coordination === "fixed")
-    .sort((a, b) => b.pf - a.pf || b.net - a.net);
+    .flatMap((cell) => {
+      const { lastN } = cell;
+      const score = lastExecutionPf(lastN.length, (offset) => lastN[lastN.length - 1 - offset]!);
+      const floors = opts.floors ?? DEFAULT_FLOORS;
+      const floor = requiredPf(Math.max(floors.base, floors.short, floors.overall), LASTN.exec, opts.strategies);
+      return score !== undefined && score > 1 && score >= floor ? [{ cell, score }] : [];
+    })
+    .sort((a, b) => b.score - a.score || b.cell.pf - a.cell.pf || b.cell.net - a.cell.net);
+
   const seen = new Set<string>();
   const symbols = new Set<string>();
   const out: LivePos[] = [];
   const base = positionNotional(equity) * (opts.strategies?.volumeFactor ?? 1);
   const actions = opts.actions ?? newStrategyActions();
-  for (const c of ranked) {
+  for (const { cell: c } of ranked) {
     if (out.length >= (opts.limit ?? MAX_LIVE_LEGS)) break;
     const key = `${c.symbol}:${c.indication}`;
     if (seen.has(key)) continue;
@@ -1089,21 +1367,21 @@ export function markPositions(
       const exit = px;
       closed.push({
         pos: next,
-        pnl: closePnl(next.side, next.entry, exit, next.qty),
+        pnl: closePnl(next.side, next.entry, exit, next.qty, next.roundTripCost),
         px: exit,
         reason: "sl",
       });
     } else if (hitTp) {
       closed.push({
         pos: next,
-        pnl: closePnl(next.side, next.entry, next.tp, next.qty),
+        pnl: closePnl(next.side, next.entry, next.tp, next.qty, next.roundTripCost),
         px: next.tp,
         reason: "tp",
       });
     } else if (next.hold >= (next.maxHoldBars ?? MAX_HOLD)) {
       closed.push({
         pos: next,
-        pnl: closePnl(next.side, next.entry, px, next.qty),
+        pnl: closePnl(next.side, next.entry, px, next.qty, next.roundTripCost),
         px,
         reason: "hold",
       });
@@ -1116,7 +1394,7 @@ export function markPositions(
           next.tp,
           next.sl,
           next.peak,
-          POSITION_RT_COST_PCT,
+          next.roundTripCost ?? POSITION_RT_COST_PCT,
           next.trailRules,
         );
       }
@@ -1124,7 +1402,7 @@ export function markPositions(
         const adjusted = adjustPosition(
           next,
           px,
-          POSITION_RT_COST_PCT,
+          next.roundTripCost ?? POSITION_RT_COST_PCT,
           opts.block === true,
           opts.dca,
         );
@@ -1187,7 +1465,7 @@ export function greenHour(fills: TapeFill[], now: number) {
 
 export function systemNet(closed: number, positions: LivePos[]): number {
   let open = 0;
-  for (const p of positions) open += closePnl(p.side, p.entry, p.mark, p.qty);
+  for (const p of positions) open += closePnl(p.side, p.entry, p.mark, p.qty, p.roundTripCost);
   return closed + open;
 }
 
@@ -1230,7 +1508,18 @@ export type HourPoint = {
 };
 
 type HourAcc = Omit<HourPoint, "net" | "pf">;
-type ReplayGate = { cell: Cell; floors: Floors; settings: StrategySettings; baseOnly?: boolean };
+export type ReplayFillAudit = {
+  t: number; symbol: string; indication: Indication; tpAtr: number; slOfTp: number;
+  coordination: Coordination; reason: "tp" | "sl" | "time" | "boundary"; pnl: number;
+};
+type ReplayGate = { cell: Cell; floors: Floors; settings: StrategySettings; baseOnly?: boolean; finalOnly?: boolean };
+
+function replayGateOpen(gate: ReplayGate): boolean {
+  const { cell, floors, settings } = gate;
+  if (gate.baseOnly) return passedBase(cell, floors, settings);
+  if (!gate.finalOnly) return cell.validExec;
+  return cellExecutionGate(cell, floors, settings) === "passed";
+}
 type EquityStats = { net: number; peak: number; trough: number; drawdown: number };
 type IndicationSummary = ReplaySummary & {
   selected: number;
@@ -1332,6 +1621,13 @@ export type ReplayOpts = {
   selectedOnly?: boolean;
   reselectHours?: number;
   independentIndications?: boolean;
+  /** Portfolio accepts each qualified symbol/indication independently. */
+  executionScope?: "symbol" | "indication";
+  /** Re-rank prequalified alternatives before each entry, using their own closed results. */
+  candidateSelection?: "fixed" | "rolling";
+  auditFill?: (row: ReplayFillAudit) => void;
+  auditBook?: (rows: readonly Omit<HourPoint, "net" | "pf">[]) => void;
+  auditCoverage?: (row: { symbol: string; indication: Indication; configs: number; signals: number }) => void;
 };
 
 function hourAccumulator(t: number): HourAcc {
@@ -1472,16 +1768,25 @@ function replayWindow(
   trailRules: StrategySettings | undefined,
   interval: CandleInterval,
   gate?: ReplayGate,
-  gateAtBar?: boolean[],
+  gateAtBar?: Float64Array,
   settleAtEnd = true,
+  auditFill?: (t: number, pnl: number, reason: ReplayFillAudit["reason"]) => void,
 ) {
   let leg: OpenLeg | null = null;
   let priorMark = 0;
   let priorPnl: number | undefined;
   let earlierPnl: number | undefined;
+  let eligible = gate ? replayGateOpen(gate) : true;
+  const executionScore = () => {
+    if (!eligible) return 0;
+    if (!gate) return 1;
+    const { lastN } = gate.cell;
+    return lastExecutionPf(lastN.length, (offset) => lastN[lastN.length - 1 - offset]!) ?? 0;
+  };
+  let score = gateAtBar ? executionScore() : 0;
   for (let offset = 0; offset < slots.length; offset++) {
     const row = slots[offset]!;
-    if (gateAtBar) gateAtBar[offset] = gate?.cell.validExec ?? true;
+    if (gateAtBar) gateAtBar[offset] = score;
     const i = from + offset;
     const bar = bars[i]!;
     row.trades =
@@ -1511,9 +1816,7 @@ function replayWindow(
             ? stopCappedQty(planned, bar.o, stopDistance, cost, throttle ? side : 0)
             : notional / bar.o,
           hold: 0,
-          active: gate?.baseOnly
-            ? passedBase(gate.cell, gate.floors, gate.settings)
-            : gate?.cell.validExec ?? true,
+          active: eligible,
         };
       }
     }
@@ -1527,6 +1830,7 @@ function replayWindow(
         earlierPnl = priorPnl;
         priorPnl = pnl;
         if (leg.active !== false) {
+          auditFill?.(bar.t, pnl, hit?.reason ?? "boundary");
           row.trades = 1;
           row.realized = pnl;
           if (pnl > 0) {
@@ -1540,7 +1844,9 @@ function replayWindow(
         }
         if (gate) {
           pushPnl(gate.cell, pnl);
-          gateCell(gate.cell, gate.floors, gate.settings);
+          if (!gate.finalOnly && !gate.baseOnly) gateCell(gate.cell, gate.floors, gate.settings);
+          eligible = replayGateOpen(gate);
+          if (gateAtBar) score = executionScore();
         }
         leg = null;
       } else {
@@ -1549,7 +1855,7 @@ function replayWindow(
     }
     const mark = leg && leg.active !== false ? closePnl(leg.side, leg.entry, bar.c, leg.qty, cost) : 0;
     row.mtm = mark - priorMark;
-    row.openLegs = Number(Boolean(leg));
+    row.openLegs = Number(leg != null && leg.active !== false);
     priorMark = mark;
   }
 }
@@ -1608,7 +1914,7 @@ type ManagedReplayInput = {
   pre: HourAcc[];
   cost: number;
   slot: number;
-  gateAtBar?: boolean[];
+  gateAtBar?: Float64Array;
 };
 
 function managedHoldout(
@@ -1619,11 +1925,14 @@ function managedHoldout(
   strategy: StrategySettings,
   actions: StrategyActions,
   interval: CandleInterval,
+  auditFill?: ReplayOpts["auditFill"],
+  rolling = false,
 ) {
   const ledger = new RelationLedger();
   const states = inputs.map((input) => ({
     input,
     exact: `${interval === "1h" ? "" : `${interval}|`}${input.symbol}|${input.config.key}`,
+    relation: `${input.symbol}|${input.config.indication}`,
     rows: Array.from({ length: hours }, (_, i) => hourAccumulator(input.bars[from + i]!.t)),
     closed: input.pre.filter((row) => row.trades > 0).map((row) => row.realized),
     leg: null as OpenLeg | null,
@@ -1632,8 +1941,23 @@ function managedHoldout(
     priorMark: 0,
   }));
 
+  const busy = new Set<string>();
+  const entries = new Map<string, (typeof states)[number]>();
   for (let offset = 0; offset < hours; offset++) {
     const i = from + offset;
+    if (rolling && offset > 0) {
+      entries.clear();
+      for (const state of states) {
+        const { gateAtBar, signals } = state.input;
+        const score = gateAtBar?.[offset] ?? 0;
+        if (!score || !signals[i - 1] || busy.has(state.relation)) continue;
+        const prior = entries.get(state.relation);
+        const priorScore = prior?.input.gateAtBar?.[offset] ?? 0;
+        if (!prior || score > priorScore ||
+          (score === priorScore && state.input.config.key < prior.input.config.key))
+          entries.set(state.relation, state);
+      }
+    }
     const settled: { exact: string; symbol: string; side: Side; pnl: number }[] = [];
     for (const state of states) {
       const { input, exact } = state;
@@ -1644,7 +1968,8 @@ function managedHoldout(
       if (state.leg) {
         const adjustment = adjustPosition(state.leg, bar.o, cost, strategy.block, strategy.dca);
         if (adjustment) actions[adjustment]++;
-      } else if (offset > 0 && side && (input.gateAtBar?.[offset] ?? true)) {
+      } else if (offset > 0 && side && (input.gateAtBar?.[offset] ?? 1) > 0 &&
+          (!rolling || entries.get(state.relation) === state)) {
         const distance = targetDistance(config.tpAtr, atr[i - 1] ?? 0, bar.o, cost,
           CANDLE_INTERVALS[interval] <= 15 * 60_000 ? strategy.microTargetCosts : 0);
         const tp = bar.o + side * distance;
@@ -1660,6 +1985,7 @@ function managedHoldout(
             ledger.recent(`${exact}|${side}`),
           );
           state.leg = { side, entry: bar.o, tp, sl, qty: entry.qty, hold: 0, plan: entry.plan };
+          if (rolling) busy.add(state.relation);
         }
       }
       const leg = state.leg;
@@ -1670,6 +1996,7 @@ function managedHoldout(
         const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, maxHold);
         if (hit || offset === hours - 1) {
           const pnl = closePnl(leg.side, leg.entry, hit?.exit ?? bar.c, leg.qty, cost);
+          auditFill?.({ t: bar.t, symbol, ...config, pnl, reason: hit?.reason ?? "boundary" });
           row.trades = 1;
           row.realized = pnl;
           row.wins = Number(pnl > 0);
@@ -1682,6 +2009,7 @@ function managedHoldout(
           state.priorPnl = pnl;
           if (strategy.relate) settled.push({ exact, symbol, side: leg.side, pnl });
           state.leg = null;
+          if (rolling) busy.delete(state.relation);
         } else advanceProtection(leg, bar, config.coordination, cost, strategy);
       }
       const mark = state.leg
@@ -1705,22 +2033,37 @@ export function simulateSessions(
   opts?: ReplayOpts,
 ): SessionReport {
   const hours = opts?.hours ?? 24;
-  const preHours = opts?.preHours ?? hours;
   const interval = opts?.interval ?? "1h";
   const step = CANDLE_INTERVALS[interval];
-  const preLength = (preHours * REPLAY_HOUR) / step;
+  const requestedPreHours = opts?.preHours ?? (opts?.strategies?.prehistoryDays ?? DEFAULT_PREHISTORY_HOURS / 24) * 24;
+  const requestedPreLength = (requestedPreHours * REPLAY_HOUR) / step;
   const replayLength = (hours * REPLAY_HOUR) / step;
   if (
-    !Number.isInteger(preLength) ||
+    !Number.isInteger(requestedPreLength) ||
     !Number.isInteger(replayLength) ||
-    preLength < 1 ||
+    requestedPreLength < 1 ||
     replayLength < 1 ||
-    preHours > 336 ||
+    requestedPreHours > MAX_PREHISTORY_HOURS ||
     hours > 336
   )
     throw new Error(
-      "Replay windows must align with the candle interval and span at most 336 hours.",
+      `Replay windows must align with the candle interval, with at most ${MAX_PREHISTORY_HOURS} prehistory hours and 336 evaluation hours.`,
     );
+  const latest = Math.max(0, ...books.map((b) => lastClosedBar(b.bars)?.t ?? 0));
+  const end = opts?.end ?? latest + step;
+  const availablePreLengths=books.map(book=>{
+    const bars=closedBars(saneBars(book.bars)).filter(bar=>bar.t<end);
+    let expected=end-step,count=0;
+    for(let i=bars.length-1;i>=0&&bars[i]!.t===expected;i--,expected-=step) count++;
+    return count;
+  }).filter(count=>count>=WARMUP+replayLength+1);
+  const availablePreLength=availablePreLengths.length
+    ? Math.min(...availablePreLengths)-WARMUP-replayLength
+    : 1;
+  const preLength=opts?.preHours===undefined
+    ? Math.max(1,Math.min(requestedPreLength,availablePreLength))
+    : requestedPreLength;
+  const preHours=(preLength*step)/REPLAY_HOUR;
   const reselectHours = opts?.reselectHours ??
     (opts?.profile === "coordinated"
       ? (opts?.strategies ?? defaultForInterval(interval)).microReselectHours
@@ -1748,8 +2091,6 @@ export function simulateSessions(
       : saved;
   const size = coordinated ? "base" : (opts?.size ?? "both");
   const span = WARMUP + preLength + replayLength;
-  const latest = Math.max(0, ...books.map((b) => lastClosedBar(b.bars)?.t ?? 0));
-  const end = opts?.end ?? latest + step;
   const start = end - span * step;
   const aligned = books.flatMap((b) => {
     const bars = closedBars(saneBars(b.bars)).filter((bar) => bar.t >= start && bar.t < end);
@@ -1775,9 +2116,10 @@ export function simulateSessions(
         )
       : availableConfigs;
   const indications = new Set(configs.map((config) => config.indication));
-  const strategies =
-    preferences && STRATEGY_TYPES.some((type) => preferences[type]) ? preferences : null;
-  if (opts?.independentIndications && strategies)
+  const rolling = coordinated && opts?.candidateSelection === "rolling";
+  const overlays = preferences && STRATEGY_TYPES.some((type) => preferences[type]);
+  const strategies = overlays || rolling ? preferences : null;
+  if (opts?.independentIndications && overlays)
     throw new Error("Independent indication studies require strategy overlays to be disabled.");
   const qualification = preferences;
   const minSamples = qualification?.autoPf ? qualification.autoPfSamples : LASTN.minSamples;
@@ -1816,6 +2158,11 @@ export function simulateSessions(
   let rejectedPf = 0;
   const selectedOnly = opts?.selectedOnly === true && !opts.onQualified;
   const onlineGate = Boolean(coordinated && step <= 15 * 60_000 && preferences?.microReplayGate);
+  const multiple = coordinated && (opts?.executionScope ?? (interval === "1m" ? "indication" : "symbol")) === "indication";
+  const gateFor = (symbol: string, config: (typeof COORDINATED_CONFIGS)[number],
+    evidence: readonly Pick<HourAcc, "trades" | "realized">[]) => preferences
+    ? { ...replayGate(symbol, config, evidence, floors, preferences), finalOnly: !onlineGate }
+    : undefined;
   for (const { symbol, bars } of aligned) {
     const series = buildSeries(bars);
     const cost = opts?.costs?.[symbol] ?? POSITION_RT_COST_PCT;
@@ -1829,15 +2176,24 @@ export function simulateSessions(
       config: (typeof COORDINATED_CONFIGS)[number];
       green: number;
       net: number;
-      pre: Pick<HourAcc, "trades" | "realized">[];
+      pre: HourAcc[];
     }>();
     let name = "";
+    const alternatives: { config: (typeof COORDINATED_CONFIGS)[number]; pre: HourAcc[]; threshold: number; name: string }[] = [];
     const signalsByIndication = new Map(
       [...indications].map((indication) => [
         indication,
         bars.map((_, i) => signalAt(indication, bars, series, i)),
       ]),
     );
+    if (opts?.auditCoverage) {
+      const counts = new Map<Indication, number>();
+      for (const config of configs) if (!excluded.has(`${symbol}|${config.key}`))
+        counts.set(config.indication, (counts.get(config.indication) ?? 0) + 1);
+      for (const [indication, signals] of signalsByIndication)
+        opts.auditCoverage({ symbol, indication, configs: counts.get(indication) ?? 0,
+          signals: signals.slice(replayFrom - 1, -1).reduce<number>((count, side) => count + Number(side !== 0), 0) });
+    }
     const directionSignals = (side: Side) => new Map(
       [...signalsByIndication].map(([indication, signals]) => [
         indication, signals.map((signal): Side | 0 => signal === side ? side : 0),
@@ -1886,6 +2242,7 @@ export function simulateSessions(
         coordinated,
         preferences,
         interval,
+        undefined, undefined, !coordinated,
       );
       const quality = rankPre(preWork, coordinated, recentGate);
       const threshold = requiredPf(minPf, quality.n, qualification);
@@ -1921,13 +2278,17 @@ export function simulateSessions(
           coordinated,
           preferences,
           interval,
-          onlineGate && preferences ? replayGate(symbol, config, preWork, floors, preferences) : undefined,
+          gateFor(symbol, config, preWork),
         );
         addHours(liveAcc, liveWork);
       }
       if (!pass) continue;
       proven++;
-      if (indicationBooks) {
+      if (rolling) alternatives.push({
+        config, pre: preWork.map((row) => ({...row})), threshold,
+        name: `${symbol} ${config.indication} ${comboId(tpAtr, slOfTp)} ${config.coordination}`,
+      });
+      if (indicationBooks || multiple || rolling) {
         const prior = winners.get(indication);
         let better = !prior;
         if (prior)
@@ -1936,7 +2297,7 @@ export function simulateSessions(
             : quality.net > prior.net;
         if (better) winners.set(indication, {
           config, green: quality.green, net: quality.net,
-          pre: onlineGate ? preWork.filter((row) => row.trades).map(({ trades, realized }) => ({ trades, realized })) : [],
+          pre: preWork.map((row) => ({...row})),
         });
       }
       if (!selectedOnly) addHours(promotedAcc, liveWork);
@@ -1965,53 +2326,51 @@ export function simulateSessions(
           for (let i = 0; i < replayLength; i++) Object.assign(bestLive[i]!, liveWork[i]);
       }
     }
-    if (name) {
-      let gateAtBar: boolean[] | undefined;
-      if (winner && (selectedOnly || (onlineGate && strategies))) {
-        gateAtBar = onlineGate ? [] : undefined;
+    const picks = rolling ? alternatives : multiple
+      ? [...winners.values()].map(({config,pre}) => ({
+          config, pre,
+          threshold: requiredPf(minPf, rankPre(pre).n, qualification),
+          name: `${symbol} ${config.indication} ${comboId(config.tpAtr, config.slOfTp)} ${config.coordination}`,
+        }))
+      : winner ? [{config: winner, pre: bestPre, threshold: selectedFloor, name}] : [];
+    for (const pick of picks) {
+      const { config, pre } = pick;
+      const gateAtBar = coordinated && strategies ? new Float64Array(replayLength) : undefined;
+      if (coordinated || selectedOnly) {
         replayWindow(
-          bars, series.atr, signalsByIndication.get(winner.indication)!, replayFrom,
-          bestLive, notional, cost, winner.tpAtr, winner.slOfTp,
-          !baseline, winner.coordination, coordinated, preferences, interval,
-          onlineGate && preferences ? replayGate(symbol, winner, bestPre, floors, preferences) : undefined,
-          gateAtBar,
+          bars, series.atr, signalsByIndication.get(config.indication)!, replayFrom,
+          bestLive, notional, cost, config.tpAtr, config.slOfTp,
+          !baseline, config.coordination, coordinated, preferences, interval,
+          gateFor(symbol, config, pre), gateAtBar, true,
+          !strategies && opts?.auditFill
+            ? (t, pnl, reason) => opts.auditFill?.({ t, symbol, ...config, pnl, reason })
+            : undefined,
         );
         if (selectedOnly) {
           addHours(liveAcc, bestLive);
           addHours(promotedAcc, bestLive);
         }
       }
-      addHours(bookPreAcc, bestPre, scale);
-      const slot = selected.length;
-      if (strategies && winner) {
+      if (!rolling || winners.get(config.indication)?.config === config) addHours(bookPreAcc, pre, scale);
+      if (strategies) {
         managed.push({
-          symbol,
-          bars,
-          atr: series.atr,
-          signals: signalsByIndication.get(winner.indication)!,
-          config: winner,
-          cost,
-          pre: bestPre,
-          slot,
-          gateAtBar,
+          symbol, bars, atr: series.atr, signals: signalsByIndication.get(config.indication)!,
+          config, cost, pre, slot: selected.length, gateAtBar,
         });
       } else addHours(bookLiveAcc, bestLive, scale);
       selected.push({
-        name,
-        symbol,
-        requiredPf: selectedFloor,
-        pre: summarizeCandles(bestPre, step),
-        replay: summarizeCandles(bestLive, step),
+        name: pick.name, symbol, requiredPf: pick.threshold,
+        pre: summarizeCandles(pre, step), replay: summarizeCandles(bestLive, step),
       });
     }
-    if (indicationBooks) {
+    if (indicationBooks && !rolling) {
       for (const [indication, chosen] of winners) {
         const book = indicationBooks.get(indication)!;
         replayWindow(
           bars, series.atr, signalsByIndication.get(indication)!, replayFrom, liveWork,
           notional, cost, chosen.config.tpAtr, chosen.config.slOfTp,
           !baseline, chosen.config.coordination, coordinated, preferences, interval,
-          onlineGate && preferences ? replayGate(symbol, chosen.config, chosen.pre, floors, preferences) : undefined,
+          gateFor(symbol, chosen.config, chosen.pre),
         );
         addHours(book.rows, liveWork, scale);
         book.selected++;
@@ -2027,10 +2386,17 @@ export function simulateSessions(
       strategies,
       strategyActions,
       interval,
+      opts?.auditFill,
+      rolling,
     );
     for (const input of managed) {
       const tape = rows[input.slot]!;
       addHours(bookLiveAcc, tape, scale);
+      if (rolling && indicationBooks) {
+        const indication = indicationBooks.get(input.config.indication)!;
+        addHours(indication.rows, tape, scale);
+        indication.selected++;
+      }
       selected[input.slot]!.replay = summarizeCandles(tape, step);
     }
   }
@@ -2038,6 +2404,7 @@ export function simulateSessions(
   const live = clockHours(liveAcc, step);
   const promoted = clockHours(promotedAcc, step);
   const bookPre = clockHours(bookPreAcc, step);
+  opts?.auditBook?.(bookLiveAcc);
   const bookLive = clockHours(bookLiveAcc, step);
   const a = summarizeReplay(pre);
   const b = summarizeReplay(live);
@@ -2055,7 +2422,7 @@ export function simulateSessions(
   return {
     ready: aligned.length > 0,
     note: aligned.length
-      ? `The ${preHours}h pre-window selects one cell per symbol after PF qualification. The next ${hours}h start flat with those cells${coordinated ? "" : ` at ${size} size`}. Entries use the next open and ambiguous candles hit the stop first.${selectedOnly ? " Portfolio outcomes cover selected cells." : ""}`
+      ? `The ${preHours}h pre-window selects ${rolling ? "independent candidates for rolling PF selection per symbol and indication" : multiple ? "one qualifying cell per symbol and indication" : "one qualifying cell per symbol"} after PF qualification. The next ${hours}h start flat with those cells${coordinated ? "" : ` at ${size} size`}. Entries use the next open and ambiguous candles hit the stop first.${selectedOnly ? " Portfolio outcomes cover selected cells." : ""}`
       : `Need ${span} contiguous closed BingX ${interval} candles for a ${hours}h replay.`,
     pre,
     live,

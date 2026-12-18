@@ -68,7 +68,7 @@ The CLI and web desk accept 1m, 5m, 15m, 30m, 1h and 4h candles. Settings are re
 
 The default **coordinated** profile qualifies each enabled indication, bracket and stop mode independently. It ranks eligible candidates by profitable periods and uses realized P&L to break ties. It adds EMA pullback and range fade. The **filtered** profile adds 0.8–2.0 ATR targets with 0.5–1.5× stop-to-target ratios to the execution-eligible short grid. The **baseline** preserves the original grid. Filtered and coordinated sizing cap modeled stop risk plus costs at 0.8% of planned position notional. Coordinated sizing reduces entry size after two consecutive losses.
 
-The 1m and 5m presets start with no indications enabled: none of the 14 individual candidates cleared PF 1 on both routes in their ten-day costed studies. The 15m preset uses MACD, wider targets, a 240-minute hold and a 1.35 minimum PF before the Auto PF margin. It also defaults to daily reselection in replay. These are research presets and their past performance does not establish future profitability. Settings can enable the other indications individually, including volume breakout, momentum pullback, compression breakout and RSI trend recovery. The CLI offers the full set through `--indication all`.
+The default presets evaluate all indications supported by each candle interval, including the three minute-only research indications at 1m. Axis, Block, DCA and Relate are enabled for evaluation. Existing saved settings and execution permissions still control the desk. The 15m preset keeps its 240-minute hold, 1.35 minimum PF and daily replay reselection. Every paper opening remains subject to closed-sample qualification.
 
 Use `--independent-indications --strategies none` to show a separate portfolio for every enabled indication, with one qualified configuration selected per market and indication. The portfolios overlap and must not be added together. `--selected-only` avoids replaying nonselected configurations and preserves the selected portfolio result. `--reselect-hours 24` requalifies using only the preceding prehistory at each 24-hour boundary, and closes open replay positions at that boundary; `--reselect-hours 0` freezes the original preselection for the full replay. Daily reselection is a replay model: the paper desk reevaluates continuously and does not automatically flatten positions every 24 hours. Paper and exchange execution therefore need separate forward validation.
 
@@ -76,16 +76,16 @@ Use `--independent-indications --strategies none` to show a separate portfolio f
 
 Stable reference with rules and tests: [docs/STAGES.md](docs/STAGES.md).
 
-`src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported).
+`src/lib/desk/stages.ts` runs a configurable chain of stages. The staged paper mode and replay CLI use Base → Main → Real → Exec.
 
 - **Base** owns one lane per indication, bracket and direction. Brackets are the ATR short and wide grids plus the fixed-percent Tick, Scalp, Micro, Low-Range, Minimal and Short ranges with minute holds. Long and short lanes are independent. A lane that has fewer results than its minimum sample count is not evaluated.
 - **Validation** runs after every close on the lane's last N results: minimum samples, positive net, lifetime and last-N PF, drawdown cap (fraction of one notional), a non-losing recent run and, optionally, a significance test (`minZ`) and PF inheritance from the parent.
 - **New sets start fresh.** The first time a lane is valid it creates its own set of lanes for the next stage. The set starts from new: it takes the lane's open positions that were opened while the lane was valid, then every later entry the lane opens while valid, and evaluates only its own closed positions. Each lane in the set validates and spawns the next set the same way. `seed: "evals"` instead starts a set from the lane's last-N evals. Every stage needs a minimum PF above 1.
-- **Main** evaluates the short range of 10 results; Base and Real use 50.
+- **Baseline windows** use 10 results at Main and 50 at Base, Real and Exec. Final entry independently checks the exact latest 25 closed results.
 - **Pauses** keep a lane out of the market for a number of bars after a win or a loss, independently per direction. Real offers pause variants together with loss throttle and hold limits.
 - The report lists lane counts and overlapping active results per stage, the PF each lane showed at entry against the realized PF, and a book that keeps one final-stage lane per entry (highest PF at entry). The book is also split by indication, bracket, direction and the variant chosen at each stage.
 
-Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) on seven days of 1m candles for eight symbols, with 1m, 5m and 15m intervals and 1h, 6h and 24h holdouts, selected PF floor 1.2, `minZ` 2 and a 3x round-trip-cost floor on targets. Those are the defaults. They cut holdout losses in every scenario but did not make the holdouts profitable.
+Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) compares named profiles using the same four stages and Last-25 execution check as the staged replay CLI. It selects on earlier folds and evaluates the baseline and any selected profile on later folds. The baseline uses a Base PF floor of 1.2, `minZ` 2 and a 3× round-trip-cost floor on targets.
 
 Evidence from 40 liquid USDT perpetuals over 30 days of 15m candles (December 2026). Each validation uses only closed positions, and a lane below its sample minimum is invalid (the audit test recomputes this independently):
 
@@ -96,7 +96,7 @@ A test plants a persistent edge in synthetic candles: there the realized PF stay
 
 ```sh
 node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m
-node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json --intervals 1m,5m,15m --holds 1,6,24
+node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json --intervals 1m --holds 24 --folds 3 --progress
 ```
 
 The pre window warms every stage and only closes in the holdout are reported. Open legs settle at the last close.

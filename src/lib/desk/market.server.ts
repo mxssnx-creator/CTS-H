@@ -1,10 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Bingx, BingxError, requireRows } from "./bingx.server.ts";
 import { requireConnection, requireSymbol, type ConnectionId } from "./connections.ts";
-import { PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constants.ts";
+import { MAX_MINUTE_MARKETS, PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constants.ts";
 import { saneBars } from "./heal.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "./intervals.ts";
 import type { Bar } from "./process.ts";
+import { venueFeeSchedule, type VenueFees } from "./venue-fees.ts";
 
 export { HOUR_MS } from "./intervals.ts";
 export const MAX_QUOTE_AGE_MS = 20_000;
@@ -16,7 +17,7 @@ const KLINE_LOOKBACK: Record<CandleInterval, number> = {
   "1h": 132,
   "4h": 132,
 };
-const KLINE_MIN_SPACING = 1_250;
+const KLINE_MIN_SPACING = 900;
 
 export type Quote = {
   symbol: string;
@@ -38,6 +39,7 @@ export type BookSnap = {
   quote: Quote;
   funding: number | null;
   depth: Depth;
+  fees?: VenueFees;
 };
 
 export type Snapshot = {
@@ -298,13 +300,17 @@ export async function loadSnapshot(
   const client = new Bingx(requireConnection(connection));
   const step = CANDLE_INTERVALS[interval];
   const symbols = REPLAY_SYMBOLS.slice(0, Math.max(1, Math.min(
-    interval === "1m" ? 32 : 60, Number.isFinite(marketCount) ? Math.round(marketCount) : 16,
+    interval === "1m" ? MAX_MINUTE_MARKETS : 60, Number.isFinite(marketCount) ? Math.round(marketCount) : 16,
   )));
   // The brief delay after each boundary gives the exchange time to finalize the candle.
   const end = Math.floor((client.now() - 3_000) / step) * step;
-  const history = await Promise.allSettled(
-    symbols.map((symbol) => loadKlines(client, symbol, KLINE_LOOKBACK[interval], end, interval)),
-  );
+  const [history, contracts] = await Promise.all([
+    Promise.allSettled(symbols.map((symbol) => loadKlines(client, symbol, KLINE_LOOKBACK[interval], end, interval))),
+    cached(`${client.connection.origin}:contract-fees`, HOUR_MS, async () =>
+      requireRows(await client.publicGet<unknown>("/openApi/swap/v2/quote/contracts"), "contracts"))
+      .catch(() => undefined),
+  ]);
+  const fees = contracts && venueFeeSchedule(client.connection.origin, contracts, symbols);
   const quotes = await loadTickers(client);
   const detail = await focusDetails(client, focus, quotes.get(focus));
   const unavailable: string[] = [];
@@ -327,6 +333,7 @@ export async function loadSnapshot(
       symbol,
       quote,
       bars: knownEnd === end ? [] : result.value,
+      ...(fees ? { fees: fees[symbol] } : {}),
       ...(focus === symbol ? detail : EMPTY_DETAIL),
     });
   }

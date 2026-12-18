@@ -7,7 +7,8 @@ import {
   CALIBRATION_EVIDENCE,
 } from "../src/lib/desk/calibration.ts";
 import type { ReplayProfile } from "../src/lib/desk/config-policy.ts";
-import { BOOK, DEFAULT_FLOORS, POSITION_RT_COST_PCT } from "../src/lib/desk/constants.ts";
+import { BOOK, DEFAULT_FLOORS } from "../src/lib/desk/constants.ts";
+import { takerRoundTripCost, venueFeeSchedule } from "../src/lib/desk/venue-fees.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "../src/lib/desk/intervals.ts";
 import { loadKlines } from "../src/lib/desk/market.server.ts";
 import { positionNotional } from "../src/lib/desk/math.ts";
@@ -99,26 +100,15 @@ export async function captureReplay(
 
 const SIZES: ReplaySize[] = ["base", "axis", "block", "both"];
 type ReplayScope = Pick<
-  ReplayOpts, "preHours" | "indication" | "range" | "trailing" | "selectedOnly" | "reselectHours" | "independentIndications"
+  ReplayOpts, "preHours" | "indication" | "range" | "trailing" | "selectedOnly" | "reselectHours" | "independentIndications" | "candidateSelection"
 >;
 const fingerprints = new WeakMap<Capture, Map<number, string>>();
 
 export function replayCosts(capture: Capture, slipBps: number) {
-  const rates = new Map(
-    capture.contracts.map((row) => [row.symbol, Number(row.takerFeeRate ?? row.feeRate)]),
-  );
-  const costs: Record<string, number> = {};
-  const feesEstimated: string[] = [];
-  for (const book of capture.books) {
-    const fee = rates.get(book.symbol);
-    if (fee == null || !Number.isFinite(fee) || fee < 0 || fee >= 0.01) {
-      feesEstimated.push(book.symbol);
-      costs[book.symbol] = POSITION_RT_COST_PCT + (slipBps * 2) / 10_000;
-    } else {
-      costs[book.symbol] = (fee + slipBps / 10_000) * 2;
-    }
-  }
-  return { costs, feesEstimated };
+  const feeSchedule=venueFeeSchedule(capture.origin,capture.contracts ?? [],capture.books.map(book=>book.symbol));
+  const costs=Object.fromEntries(Object.entries(feeSchedule).map(([symbol,fees])=>[symbol,takerRoundTripCost(fees,slipBps)]));
+  const feesEstimated=Object.keys(feeSchedule).filter(symbol=>feeSchedule[symbol]!.source==="fallback");
+  return { costs,feesEstimated,feeSchedule };
 }
 
 export function runReplay(
@@ -186,6 +176,7 @@ export function runReplay(
     profile,
     strategies: profile === "coordinated" ? STRATEGY_TYPES.filter((key) => strategies[key]) : [],
     strategySettings: profile === "coordinated" ? strategies : null,
+    candidateSelection: profile === "coordinated" ? scope.candidateSelection ?? "fixed" : null,
     origin: capture.origin,
     end: capture.end,
     requested: capture.books.length,
@@ -234,7 +225,8 @@ const pf = (grossProfit: number, grossLoss: number) =>
 
 function profileName(run: ReplayRun) {
   const label = [run.profile, ...run.strategies.map((key) => STRATEGY_LABELS[key])].join(" + ");
-  return run.strategySettings?.autoPf ? `${label} · Auto PF` : label;
+  const candidate = run.candidateSelection === "rolling" ? " · rolling candidates" : "";
+  return `${label}${run.strategySettings?.autoPf ? " · Auto PF" : ""}${candidate}`;
 }
 
 export function renderReplay(runs: ReplayRun[], introduction = ""): string {
@@ -404,7 +396,7 @@ export function renderReplay(runs: ReplayRun[], introduction = ""): string {
   ${comparisons ? `<section><h2>Matched holdouts</h2>${table(["End", "Connection", "Candles", "Reference", "Trial", "Symbols", "Reference PF", "Trial PF", "Reference net", "Trial net", "Reference closes", "Trial closes", "Reference drawdown", "Trial drawdown", "Reference green", "Trial green"], comparisons)}</section>` : ""}
   <section><h2>Holdout results by profile</h2>${table(["End", "Connection", "Candles", "Profile", "Sizing", "Scale", "Pre closes", "Pre PF", "Pre net", "Replay closes", "Replay PF", "Replay net", "Replay DD", "Green periods"], variants)}
   <p>The baseline uses the original short grid. The filtered profile adds 0.8–2.0 ATR targets and the calibrated 1h exclusions. The coordinated profile qualifies enabled indications, fixed, ATR-trailing and break-even exits independently, and ranks qualified candidates by positive periods. Modeled stop distance and costs are limited to 0.8% of planned notional per setup in the filtered and coordinated profiles. Legacy Axis and Block multipliers preserve the reference trade sequence. Coordinated overlays execute their own sizing and add rules.</p>
-  <p>Each market advances one prequalified configuration into a flat-start holdout. Entries use the next candle open, ambiguous candles hit the stop first, managed stops update after the candle, and any remaining position closes at a session boundary. Coordinated 1m, 5m and 15m sessions use their configured hold time; other profiles and intervals use 24 candles. PF uses realized gains and losses after taker fees and ${runs[0]?.slipBps ?? 0} bp slippage per fill. P&amp;L and candle-equity drawdown are in settlement units. Positive periods use hourly equity on intervals up to 1h and four-hour equity on 4h candles. Funding, depth and liquidation are outside the model.</p></section>
+  <p>Coordinated one-minute replay advances one prequalified configuration per market and indication into a flat-start holdout. Its execution gate requires positive net and sufficient PF across the latest 25 closed outcomes from the same configuration. Other replay profiles select per market. Entries use the next candle open, ambiguous candles hit the stop first, managed stops update after the candle, and any remaining position closes at a session boundary. Coordinated 1m, 5m and 15m sessions use their configured hold time; other profiles and intervals use 24 candles. PF uses realized gains and losses after taker fees and ${runs[0]?.slipBps ?? 0} bp slippage per fill. P&amp;L and candle-equity drawdown are in settlement units. Positive periods use hourly equity on intervals up to 1h and four-hour equity on 4h candles. Funding, depth and liquidation are outside the model.</p></section>
   <section><h2>Exclusion evidence</h2>
   <p>Historical calibration cutoffs ${CALIBRATION_CUTOFFS.map(iso).join(" · ")}.</p>
   <p>Each exclusion applies to one connection, symbol, indication and bracket. It required at least 24 closes, at least three losing periods with six or more closes each, zero adequately sampled winning periods and pooled PF no greater than 0.80. Alternate grid configurations share market data and their fills can be correlated.</p>

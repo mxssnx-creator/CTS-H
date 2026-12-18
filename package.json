@@ -19,7 +19,11 @@
     "test": "node --experimental-strip-types --test 'scripts/**/*.test.mjs' 'src/lib/**/*.test.ts'",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "desk": "node scripts/cts-h.ts"
+    "desk": "node scripts/cts-h.ts",
+    "desk:portfolio": "node scripts/cts-h-portfolio-lab.ts",
+    "desk:portfolio-walk-forward": "node scripts/cts-h-portfolio-walk-forward.ts",
+    "desk:hyperliquid-feed": "node scripts/cts-h-hyperliquid-feed.ts",
+    "desk:quote-lab": "node scripts/cts-h-quote-lab.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.4",

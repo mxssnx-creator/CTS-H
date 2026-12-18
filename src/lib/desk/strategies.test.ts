@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK, DEFAULT_FLOORS, MODEL_STOP_RISK } from "./constants.ts";
+import { BOOK, DEFAULT_FLOORS, LEGACY_INDICATIONS, MODEL_STOP_RISK } from "./constants.ts";
 import { protectiveStop, sizeAfterLosses, targetDistance } from "./management.ts";
 import { closePnl } from "./math.ts";
 import { exitOnBar, simulateSessions, type Bar } from "./process.ts";
+import { stagedGatesForSettings } from "./staged-paper.ts";
+import { stagedPfFloor } from "./stages.ts";
 import {
   adjustPosition,
   managedEntry,
@@ -13,20 +15,28 @@ import {
   recordRelationClose,
   relationKey,
   requiredPf,
+  STRATEGY_TYPES,
   RelationLedger,
 } from "./strategies.ts";
 
 const cost = 0.0012;
 const winners = [-2, 2, 1, 3, 1, 2];
 const entry = { notional: 100, entry: 100, stop: 95, target: 110, cost };
+const isolated = {axis:false,block:false,dca:false,relate:false};
 
-test("intraday presets apply the studied floor and leave unqualified 1m and 5m indications off", () => {
-  assert.deepEqual(defaultForInterval("1m").enabledIndications, []);
-  assert.deepEqual(defaultForInterval("5m").enabledIndications, []);
+test("defaults enable the core indications and all four strategies while keeping unvalidated families opt-in", () => {
+  assert.deepEqual(defaultForInterval("1m").enabledIndications, LEGACY_INDICATIONS);
+  assert.equal(defaultForInterval("1m").marketCount, 50);
+  assert.equal(defaultForInterval("1m").microReplayGate, true);
+  assert.deepEqual(defaultForInterval("5m").enabledIndications, LEGACY_INDICATIONS);
   assert.equal(defaultForInterval("5m").marketCount, 60);
   const quarterHour = defaultForInterval("15m");
-  assert.deepEqual(quarterHour.enabledIndications, ["macd"]);
-  assert.equal(quarterHour.minimumPf, 1.35);
+  assert.deepEqual(quarterHour.enabledIndications, LEGACY_INDICATIONS);
+  assert.ok(STRATEGY_TYPES.every(key=>quarterHour[key] && defaultForInterval("1m")[key]));
+  assert.equal(quarterHour.shortRange, true);
+  assert.equal(quarterHour.wideRange, false);
+  assert.equal(quarterHour.microTargetCosts, 3);
+  assert.equal(quarterHour.minimumPf, 1.15);
   assert.equal(quarterHour.microReselectHours, 24);
   assert.equal(quarterHour.microHoldMinutes, 240);
 });
@@ -37,11 +47,48 @@ test("Auto PF applies an independent small-sample margin above the configured fl
     minimumPf: 1.2,
     autoPfPenalty: 0.4,
     autoPfSamples: 4,
+    autoPfRecalcSamples: 1,
   });
   assert.equal(requiredPf(1, 4, settings), 1.6);
   assert.ok(Math.abs(requiredPf(1, 16, settings) - 1.4) < 1e-12);
   assert.equal(requiredPf(1.35, 16, settings), 1.55);
   assert.equal(requiredPf(1.35, 16, { ...settings, autoPf: false }), 1.35);
+});
+
+test("PF margins recalculate only after the configured closed-sample batch",()=>{
+  const policy={penalty:.05,priorSamples:4,recalcEvery:5};
+  assert.ok(Math.abs(stagedPfFloor(1.1,4,policy)-1.15)<1e-12);
+  assert.equal(stagedPfFloor(1.1,5,policy),1.1+.05*Math.sqrt(4/5));
+  assert.equal(stagedPfFloor(1.1,9,policy),stagedPfFloor(1.1,5,policy));
+  assert.equal(stagedPfFloor(1.1,10,policy),1.1+.05*Math.sqrt(4/10));
+  assert.equal(normalizeStrategies().autoPfPenalty,.05);
+  assert.equal(normalizeStrategies().autoPfRecalcSamples,5);
+  assert.equal(normalizeStrategies().prehistoryDays,30);
+  assert.equal(normalizeStrategies().autoHoldMinRatio,.5);
+  assert.equal(normalizeStrategies().autoHoldMaxRatio,2);
+  assert.equal(normalizeStrategies().autoPauseStepBars,4);
+});
+
+test("auto hold and win/loss pause candidates have independent closed-result lanes",()=>{
+  const settings=normalizeStrategies({autoHoldSamples:12,autoPauseSamples:18});
+  const real=stagedGatesForSettings(settings,DEFAULT_FLOORS)[2]!;
+  assert.equal(real.minSamples,8);
+  assert.ok(real.window!>=18);
+  const variants=real.variants!;
+  assert.deepEqual([...new Set(variants.map(variant=>variant.holdMul))].sort(),[.5,1,1.5,2]);
+  assert.ok(variants.filter(variant=>variant.holdMul!==1).every(variant=>variant.minSamples===12));
+  assert.ok(variants.filter(variant=>variant.pause).every(variant=>variant.minSamples===18));
+  for(const key of ["long.win","long.loss","short.win","short.loss"] as const){
+    const [side,result]=key.split(".") as ["long"|"short","win"|"loss"];
+    const independent=variants.filter(variant=>variant.pause &&
+      variant.pause[side][result]>0 &&
+      variant.pause[side][result=== "win" ? "loss":"win"]===0 &&
+      variant.pause[side=== "long" ? "short":"long"].win===0 &&
+      variant.pause[side=== "long" ? "short":"long"].loss===0);
+    assert.deepEqual([...new Set(independent.map(variant=>variant.pause![side][result]))].sort((a,b)=>a-b),[2,6]);
+  }
+  const fixed=stagedGatesForSettings(normalizeStrategies({autoHoldTime:false,autoDirectionalPauses:false}),DEFAULT_FLOORS)[2]!;
+  assert.ok(fixed.variants!.every(variant=>variant.holdMul===1&&!variant.pause));
 });
 
 test("normalized volume factor uses tenths and invalid strategy preferences stay bounded", () => {
@@ -93,19 +140,21 @@ test("managed stops advance after activation on both sides and cover the modeled
 });
 
 test("Axis is conditional on prior PF, sample count and two wins", () => {
-  const prefs = normalizeStrategies({ axis: true });
+  const prefs = normalizeStrategies({ ...isolated,axis:true,axisSamples:6 });
+  const tight={...entry,stop:99.6};
   const actions = newStrategyActions();
-  const off = managedEntry(entry, prefs, winners.slice(1), [], actions);
-  const on = managedEntry(entry, prefs, winners, [], actions);
+  const off = managedEntry(tight, prefs, winners.slice(1), [], actions);
+  const on = managedEntry(tight, prefs, winners, [], actions);
   assert.ok(on.qty > off.qty);
   assert.equal(actions.axis, 1);
-  assert.equal(managedEntry(entry, prefs, [...winners, -1], [], actions).qty, off.qty);
+  assert.equal(managedEntry(tight, prefs, [...winners, -1], [], actions).qty, off.qty);
+  assert.ok(-closePnl(1,entry.entry,entry.stop,managedEntry(entry,prefs,winners,[],actions).qty,cost)<=entry.notional*MODEL_STOP_RISK+1e-12);
 });
 
 test("Block favorable rungs and DCA adverse rungs share bounded funding and stop risk", () => {
   const seeded = managedEntry(
     entry,
-    normalizeStrategies({ block: true, dca: true }),
+    normalizeStrategies({ ...isolated,block:true,dca:true,axisSamples:6 }),
     winners,
     [],
     newStrategyActions(),
@@ -126,7 +175,7 @@ test("Block favorable rungs and DCA adverse rungs share bounded funding and stop
   );
   const short = managedEntry(
     { ...entry, target: 90, stop: 105 },
-    normalizeStrategies({ dca: true }),
+    normalizeStrategies({ ...isolated,dca:true }),
     [],
     [],
     newStrategyActions(),
@@ -139,10 +188,11 @@ test("Block favorable rungs and DCA adverse rungs share bounded funding and stop
 test("Relate uses prior closes only in its exact direction and selected relation", () => {
   const ledger = new RelationLedger();
   for (const pnl of winners) recordRelationClose(ledger, "BTC|config-A", "BTC", 1, pnl);
-  const prefs = normalizeStrategies({ relate: true, relateScope: "symbol" });
+  const prefs = normalizeStrategies({ ...isolated,relate:true,relateScope:"symbol",relateSamples:6 });
+  const tight={...entry,stop:99.6};
   const actions = newStrategyActions();
   const long = managedEntry(
-    entry,
+    tight,
     prefs,
     winners,
     ledger.recent(relationKey("symbol", "BTC", 1)),
@@ -150,7 +200,7 @@ test("Relate uses prior closes only in its exact direction and selected relation
     [],
   );
   const short = managedEntry(
-    entry,
+    tight,
     prefs,
     winners,
     ledger.recent(relationKey("symbol", "BTC", -1)),
@@ -158,7 +208,7 @@ test("Relate uses prior closes only in its exact direction and selected relation
     [],
   );
   const foreign = managedEntry(
-    entry,
+    tight,
     prefs,
     winners,
     ledger.recent(relationKey("symbol", "ETH", 1)),
@@ -309,7 +359,7 @@ test("indication studies match separate runs, including the rolling gate and res
       l: Math.min(o, price) * 0.998, v: 100 + i, closed: true };
   });
   const strategies = normalizeStrategies({
-    enabledIndications: ["move", "direction"], microReplayGate: true,
+    ...isolated, enabledIndications: ["move", "direction"], microReplayGate: true,
   });
   const opts = {
     hours: 48, preHours: 12, end, interval: "5m", profile: "coordinated",
@@ -327,6 +377,27 @@ test("indication studies match separate runs, including the rolling gate and res
     assert.equal(result.selected, separate.selected.length);
     assert.ok(Math.abs(result.drawdown - separate.bookDrawdownLive) < 1e-10);
   }
+  const pooled = simulateSessions(source, BOOK, DEFAULT_FLOORS, {
+    ...opts, executionScope: "indication", reselectHours: 0,
+    strategies: normalizeStrategies({ ...isolated,enabledIndications: ["move", "break"], microReplayGate: true }),
+  });
+  assert.equal(new Set(pooled.selected.map(row => row.name.split(" ")[1])).size, 2);
+  assert.equal(new Set(pooled.selected.map(row => row.symbol)).size, 1);
+  const adaptive = { ...opts, reselectHours: 0, candidateSelection: "rolling",
+    strategies: normalizeStrategies({ ...isolated,enabledIndications: ["move", "break"], microReplayGate: true }) } as const;
+  const rolling = simulateSessions(source, BOOK, DEFAULT_FLOORS, adaptive);
+  assert.ok(rolling.selected.length > pooled.selected.length);
+  const changed = [{ ...source[0]!, bars: bars.map((b, i) => i >= count - 12 * 8
+    ? { ...b, o: b.o * .8, h: b.h * .8, l: b.l * .8, c: b.c * .8 } : b) }];
+  const again = simulateSessions(changed, BOOK, DEFAULT_FLOORS, adaptive);
+  assert.deepEqual(again.bookNames, rolling.bookNames);
+  assert.deepEqual(again.bookLive.slice(0, 40), rolling.bookLive.slice(0, 40));
+  const rollingIndications = simulateSessions(source, BOOK, DEFAULT_FLOORS, {
+    ...adaptive, independentIndications: true,
+  });
+  const rollingMove = simulateSessions(source, BOOK, DEFAULT_FLOORS, { ...adaptive, indication: "move" });
+  assert.deepEqual(rollingIndications.indicationSummaries?.move?.bookLive, rollingMove.bookLive);
+  assert.equal(rollingIndications.indicationSummaries?.move?.selected, rollingMove.selected.length);
   assert.throws(() => simulateSessions(source, BOOK, DEFAULT_FLOORS, {
     ...opts, independentIndications: true,
     strategies: normalizeStrategies({ ...strategies, axis: true }),

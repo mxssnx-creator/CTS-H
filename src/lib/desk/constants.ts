@@ -9,16 +9,18 @@ export const MAX_MUL = 2.5;
 export const ENGINE_VF = 1;
 export const TRAIL_PCT = 1.5;
 export const LIVE_BLOCK_COUNTS = [1, 3, 4, 5, 6] as const;
-export const LASTN = { eval: 50, valid: 15, disable: 12, minSamples: 4 };
+export const LASTN = { eval: 50, valid: 15, disable: 12, exec: 25, minSamples: 4 };
+export const DEFAULT_PREHISTORY_HOURS = 30 * 24;
+export const MAX_PREHISTORY_HOURS = 30 * 24;
 export const PF = {
-  overall: 1.35,
-  base: 1,
-  axis: 1.15,
-  block: 1.2,
-  short: 0.95,
-  shortBase: 0.7,
-  shortAxis: 0.9,
-  shortBlock: 1.15,
+  overall: 1.1,
+  base: 1.02,
+  axis: 1.05,
+  block: 1.05,
+  short: 1.02,
+  shortBase: 1.02,
+  shortAxis: 1.02,
+  shortBlock: 1.05,
 };
 export const LIVE_SHORT = { minTp: 0.48, minSlOfTp: 0.75, maxTp: 0.6 };
 export const SHORT_TP = [
@@ -31,6 +33,7 @@ export const MAX_HOLD = 24;
 export const MODEL_STOP_RISK = 0.008;
 export const WIDE_TP_ATR = [0.8, 1, 1.2, 1.4, 1.6, 1.8, 2];
 export const WIDE_SL_OF_TP = [0.5, 0.75, 1, 1.25, 1.5];
+export const MAX_MINUTE_MARKETS = 50;
 export const MAX_LIVE_LEGS = 12;
 
 export const ACTIONS = [
@@ -157,8 +160,15 @@ export const NEW_INDICATIONS = [
   "momentumPullback",
   "squeezeBreak",
   "rsiRecovery",
+  "adxTrend",
+  "psarReversal",
+  "stochasticReclaim",
+  "obvTrend",
+  "cciReversion",
+  "vwapCross",
+  "signals",
 ] as const;
-export const RESEARCH_INDICATIONS = ["baseTrendEfficiency", "baseBreakoutActivity", "baseBreakoutConfirmed"] as const;
+export const RESEARCH_INDICATIONS = ["baseTrendEfficiency", "baseBreakoutActivity", "baseBreakoutConfirmed", "baseSprintActivity"] as const;
 export type ResearchIndication = (typeof RESEARCH_INDICATIONS)[number];
 export const INDICATIONS = [...LEGACY_INDICATIONS, ...NEW_INDICATIONS, ...RESEARCH_INDICATIONS] as const;
 export type Indication = (typeof INDICATIONS)[number];
@@ -177,9 +187,17 @@ export const INDICATION_LABELS: Record<Indication, string> = {
   momentumPullback: "Momentum pullback",
   squeezeBreak: "Compression breakout",
   rsiRecovery: "RSI trend recovery",
+  adxTrend: "ADX directional trend",
+  psarReversal: "Parabolic SAR reversal",
+  stochasticReclaim: "Stochastic extreme reclaim",
+  obvTrend: "OBV trend confirmation",
+  cciReversion: "CCI extreme reclaim",
+  vwapCross: "Rolling VWAP cross",
+  signals: "Multi-source confirmation",
   baseTrendEfficiency: "Trend efficiency · 5+15+30m",
   baseBreakoutActivity: "Activity breakout · 1m",
   baseBreakoutConfirmed: "Confirmed breakout · 5+15m",
+  baseSprintActivity: "Activity-confirmed sprint · 1m",
 };
 
 export type Floors = {

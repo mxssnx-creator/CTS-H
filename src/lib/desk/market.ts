@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constants.ts";
+import { MAX_MINUTE_MARKETS, PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constants.ts";
 import { requireConnection } from "./connections.ts";
 import { isCandleInterval } from "./intervals.ts";
 
@@ -9,7 +9,7 @@ function validateSnapshot(input: { connection?: string; focus?: string; knownEnd
   const interval = input?.interval && isCandleInterval(input.interval) ? input.interval : "1h" as const;
   const rawCount = Number(input?.marketCount);
   const marketCount = Number.isFinite(rawCount)
-    ? Math.max(1, Math.min(interval === "1m" ? 32 : 60, Math.round(rawCount)))
+    ? Math.max(1, Math.min(interval === "1m" ? MAX_MINUTE_MARKETS : 60, Math.round(rawCount)))
     : 16;
   return {
     connection,

@@ -140,7 +140,7 @@ test("replay of ten books stays finite on every range", () => {
   const books = PREFERRED_SYMBOLS.map((symbol, i) => ({ symbol, bars: wave(140, i + 1) }));
   const t0 = Date.now();
   for (const hours of [12, 24, 48] as const) {
-    const report = simulateSessions(books, 10_000, DEFAULT_FLOORS, { hours, size: "both" });
+    const report = simulateSessions(books, 10_000, DEFAULT_FLOORS, { hours, preHours:hours, size: "both" });
     assert.equal(report.ready, true, report.note);
     assert.equal(report.pre.length, hours);
     assert.equal(report.live.length, hours);
