@@ -118,8 +118,18 @@ The tuner evaluates Base, Main, Real and Exec with all eleven Last 0–5 lanes. 
 | Baseline | Window 50, min 8 | Window 10, min 8 | Window 50, min 8 | Window 50, min 12 |
 | Responsive | Window 32, min 10 | Window 16, min 8 | Window 32, min 8 | Baseline |
 | Inherited protection | Baseline | Window 20, min 10 | Window 40, min 10, carry Main protection | Baseline |
+| Responsive carry | Responsive | Responsive | Window 32, min 25 | Same unmanaged Real strategy, initialized with already-closed evidence |
+| Responsive shadow | Responsive | Responsive | Responsive, feed existing Exec children through Real pauses or temporary invalidation | Fresh Exec evidence, including shadow entries blocked by Real |
+| Responsive path shadow | Responsive | Responsive, feed existing Real children through Main pauses or temporary invalidation | As in responsive shadow | Fresh evidence, including shadow entries blocked by Main or Real |
+| Responsive path 25 | Responsive | As in responsive path shadow | As in responsive path shadow | Window 25, min 25, confidence threshold 1.65 |
 
 Responsive uses a confidence threshold of 1.65 in its first three stages. All profiles use the original PF floors, the ordinary target cost floor and an independent exact Last-25 execution check. Use `--stage-profile` in the staged replay CLI to reproduce a profile. Its optional shared `--window` must accommodate every stage's minimum samples.
+
+The carry trial copies the unmanaged Real parent's closed results, lifetime gain and loss totals, and current cooldown on qualification. Open positions and past execution decisions stay out of the copy. The Exec lane evaluates its own gates against that snapshot and records its own new closes. Managed variants retain fresh evidence because their sizing can depend on the stage.
+
+The shadow trials keep feeding existing children when their parent pauses or loses qualification. The path variant continues through Main and Real; the other continues through Real only. A lane still has to qualify before it creates any children. An execution requires the whole Base → Main → Real → Exec path to qualify at its opening time. The report counts seeded lanes, closed samples copied, and shadow entries separately from Last-25 passes and executions.
+
+The tuner compares the baseline, responsive and inherited-protection profiles by default. Choose any of the evidence trials with `--stage-profiles`, for example `--stage-profiles baseline,responsive-path-25`. The stage-entry defaults do not select an evidence trial.
 
 ```bash
 node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json \

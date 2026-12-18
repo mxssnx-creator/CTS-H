@@ -87,6 +87,10 @@ export type StageGate = {
   variants?: readonly Variant[];
   /** Re-evaluate the exact parent strategy from a fresh set. */
   carryVariant?: boolean;
+  /** Seed the final unmanaged copy once with its identical parent's closed results. */
+  carryClosedEvidence?: boolean;
+  /** Feed existing children shadow entries during a qualification or pause gap. */
+  propagateShadow?: boolean;
   lastWindows?: readonly LastWindow[];
 };
 
@@ -350,7 +354,7 @@ export type StageReport = {
   bookBySymbol: Record<string, { trades: number; net: number }>;
   /** The book split by Base indication, bracket, direction and the variant chosen at each later stage. */
   bookBreakdown: Record<string, Record<string, Rollup>>;
-  execution: { window: number; insufficient: number; belowPf: number; passed: number; selected: number; portfolioRejected: number };
+  execution: { window: number; inheritedLanes: number; inheritedCloses: number; shadowEntries: number; insufficient: number; belowPf: number; passed: number; selected: number; portfolioRejected: number };
   gates: (Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "window"> & { recent: number; inherit: number; minZ: number })[];
   ms: number;
 };
@@ -604,6 +608,8 @@ export function createStagedSession(opts: StageOpts = {}) {
   stages.forEach((s, k) => {
     if (k > 0 && !s.carryVariant && !s.variants?.length) throw new Error(`Stage ${s.name} needs variants.`);
     if (s.carryVariant && (k===0 || s.variants!==undefined)) throw new Error(`Stage ${s.name} needs one parent-variant policy.`);
+    if (s.carryClosedEvidence && (!s.carryVariant || k!==stages.length-1))
+      throw new Error("Closed evidence can only carry into the final stage with the same parent variant.");
     if (!(s.minPf > 1)) throw new Error(`Stage ${s.name} needs a minimum PF above 1.`);
     if (!(s.minSamples >= 1)) throw new Error(`Stage ${s.name} needs at least one sample.`);
   });
@@ -651,7 +657,7 @@ export function createStagedSession(opts: StageOpts = {}) {
   const bookRows = new Map<string,BookRow>();
   const preferEntry = (pf:number,score:number,label:string,priorPf:number,priorScore:number,priorLabel:string) =>
     pf>priorPf || (pf===priorPf && (score>priorScore || (score===priorScore && label<priorLabel)));
-  const execution = { window: LASTN.exec, insufficient: 0, belowPf: 0, passed: 0, selected: 0, portfolioRejected: 0 };
+  const execution = { window: LASTN.exec, inheritedLanes: 0, inheritedCloses: 0, shadowEntries: 0, insufficient: 0, belowPf: 0, passed: 0, selected: 0, portfolioRejected: 0 };
   const tops = stages.map(() => [] as StageSummary["top"]);
   const topLanes = opts.topLanes ?? 5;
   const symbols: string[] = [];
@@ -688,8 +694,13 @@ export function createStagedSession(opts: StageOpts = {}) {
       if (!lane.busy) { lane.busy = true; busy[lane.stage]!.push(lane); }
     };
 
-    const open = (lane: Lane, b: Bracket, t: number, seeded = false) => {
-      if (t < (b.side > 0 ? lane.pauseLong : lane.pauseShort)) return;
+    const open = (lane: Lane, b: Bracket, t: number, seeded = false, eligiblePath = true) => {
+      const propagateShadow = !seeded && stages[lane.stage]!.propagateShadow;
+      if (t < (b.side > 0 ? lane.pauseLong : lane.pauseShort)) {
+        if (propagateShadow && lane.children)
+          for (const child of lane.children) open(child, b, t, false, false);
+        return;
+      }
       const v = lane.variant;
       const planned = v.throttle
         ? notional * sizeAfterLosses(
@@ -700,7 +711,7 @@ export function createStagedSession(opts: StageOpts = {}) {
       const tp = b.price + b.side * b.tpDist;
       const sl = b.price - b.side * b.slDist;
       if (!(tp > 0 && sl > 0)) return;
-      const active = !seeded && lane.valid;
+      const active = !seeded && eligiblePath && lane.valid;
       const recent = (offset: number) => lane.ring[(lane.head-1-offset+lane.ring.length)%lane.ring.length]!;
       const management=v.management;
       const axis=management && management.axisRatio>0 && active && recent(0)>0 && recent(1)>0 &&
@@ -722,6 +733,7 @@ export function createStagedSession(opts: StageOpts = {}) {
       } : undefined;
       if (axis && t>=liveFrom && opts.retainReport!==false) variantAgg(lane.stage,v.key).axisEntries++;
       lane.entriesIn++;
+      if (!seeded && lane.stage === last && !eligiblePath && t >= liveFrom) execution.shadowEntries++;
       if (seed === "evals" && lane.stage < last) {
         if (lane.recent.length >= gates[lane.stage]!.window) lane.recent.shift();
         lane.recent.push({ b, i: t });
@@ -750,7 +762,8 @@ export function createStagedSession(opts: StageOpts = {}) {
         }
       }
       touch(lane);
-      if (active && lane.children) for (const child of lane.children) open(child, b, t);
+      if ((active || propagateShadow) && lane.children)
+        for (const child of lane.children) open(child, b, t, false, active);
     };
 
     // Stage 0 lanes grouped by indication so a bar only visits lanes with a live signal.
@@ -811,6 +824,27 @@ export function createStagedSession(opts: StageOpts = {}) {
       lane.children = kids;
       acc[lane.stage + 1]!.lanes += kids.length;
       for (const kid of kids) laneStats[lane.stage + 1]!.push(kid);
+      if (next.carryClosedEvidence && !lane.variant.management) {
+        // The parent just closed a leg. Snapshot only closed evidence and start the child with no open positions.
+        // A subsequent opening may qualify. The new lane never emits an entry on these historical closes.
+        for (const kid of kids) {
+          const count = Math.min(lane.len, kid.ring.length);
+          for (let i=0; i<count; i++)
+            kid.ring[i] = lane.ring[(lane.head - count + i + lane.ring.length) % lane.ring.length]!;
+          kid.len = count;
+          kid.head = count % kid.ring.length;
+          kid.lifeGp = lane.lifeGp;
+          kid.lifeGl = lane.lifeGl;
+          kid.pauseLong = lane.pauseLong;
+          kid.pauseShort = lane.pauseShort;
+          kid.valid = gate(kid, gates[kid.stage]!, notional, bracketFloor(kid)) === "qualified";
+          kid.everValid = kid.valid;
+          if (kid.everValid) acc[kid.stage]!.everValid++;
+          execution.inheritedLanes++;
+          execution.inheritedCloses += count;
+        }
+        return;
+      }
       // Fresh set: no prior evals. It takes the lane's open positions that were opened while the lane was
       // valid (fast-forwarded to now), then every later active entry, and evaluates from new.
       // seed "evals" instead starts the set from the lane's last-N evals.

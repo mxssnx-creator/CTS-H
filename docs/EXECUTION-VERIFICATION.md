@@ -7,7 +7,7 @@
 - [x] **Fee accounting.** The replay separates contract maker and taker rates, marks fallback rates, deducts fees per fill, and tests the passive-target assumptions separately.
 - [x] **Archive coverage.** The longer capture has 100 aligned markets and 11,580 closed minute bars per market. It includes SOL, XRP and BCH. The full configuration and fast-bracket diagnostics record separate evaluation and prehistory durations.
 - [x] **Memory and ranking.** Grouped batch replay releases independent indication trees as it advances. A paired regression verifies the same stage totals, qualified candidates and globally ranked execution book as an ungrouped replay.
-- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 382 tests with four skipped. It includes a positive synthetic Exec fixture, preservation of configured costs through paper closes and an exact Last-25 check across all tuning profiles.
+- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 384 tests with four skipped. It includes a controlled positive fixture, exact Last-25 checks, and tests for closed-evidence handoff and shadow continuation through invalid ancestors.
 - [x] **100 markets with 20 days of prehistory.** The public-market archive contains 36,704 contiguous one-minute bars per market. Five-day staged and portfolio runs used 480 hours of prehistory. The staged window started and ended 22 minutes later to include its additional indicator warmup.
 - [ ] **Forward profitability.** The frozen taker profile failed the independent holdout. The test recorded five closes and eleven orders, with net −0.0657 USDT, PF 0.4752 and peak drawdown 0.1564 USDT. The 25-close and PF 1.15 thresholds both failed.
 - [ ] **Live parity.** Compare venue fills, fee roles, slippage and protection to the paper trace on a separately authorized connection.
@@ -58,3 +58,13 @@ The four-stage tuner compared baseline, responsive and inherited-protection prof
 Neither study selected a calibration profile. The later baseline controls produced 10,000 public and 49,688 demo Real qualifiers, with zero Exec qualifiers or executions. The qualification counts aggregate lanes that qualified at any time, including warmup.
 
 The public later baseline created 110,000 Exec lanes. All 217,800 closed Exec checks were during warmup and failed the 12-close stage minimum. The responsive profile on the second demo calibration fold created 203,192 Exec lanes. All 241,692 warmup and 8,118 evaluation checks failed that same minimum. Neither diagnostic reached the separate Last-25 pre-entry decision.
+
+## Evidence continuity trials
+
+The closed-snapshot trial advanced the first eligible entry by 25 candles on a controlled positive fixture. The real public and demo calibration windows produced no Real lane with 25 closes to hand off. Continuing through Real alone added 8,151 blocked-entry shadow observations on the demo window. Continuing through Main and Real added 4,734,510. Both paths admitted zero entries. Broad shadow continuation through every stage exceeded the replay resource limits and was removed from the candidate profiles.
+
+Requiring the final stage to evaluate a 25-close window before its separate entry PF check exposed the remaining bottleneck. All 4,937,064 evaluation checks had fewer than 25 closes in their own lane. No entry passed that check, despite 98,514 Real qualifiers that include warmup.
+
+The same fixed profile ran as a diagnostic on a later 24-hour demo window with the same 100 markets. It added 4,060,650 blocked-entry shadow observations. All 4,261,950 Exec evaluation checks still failed the 25-close sample minimum. No order qualified, and the staged execution defaults remain in place.
+
+In the separate public portfolio comparison, the trend control had zero orders. The trend, ADX and Signals profile produced 13 closes and 30 paper orders during calibration, with net −0.3451 USDT and PF 0.1497. Neither profile qualified for the later portfolio replay. The later trend control remained flat.

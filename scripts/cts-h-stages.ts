@@ -5,7 +5,7 @@ import { CANDLE_INTERVALS, HOUR_MS, isCandleInterval } from "../src/lib/desk/int
 import { REPLAY_WARMUP_BARS } from "../src/lib/desk/process.ts";
 import { DEFAULT_LAST_WINDOWS, DEFAULT_PERCENT_GRID, runStages, type BaseBracket } from "../src/lib/desk/stages.ts";
 import type { Management } from "../src/lib/desk/portfolio-sizing.ts";
-import { isStageProfile, STAGE_PROFILES, stageProfile } from "../src/lib/desk/stage-profiles.ts";
+import { isStageProfile, STAGE_PROFILES, stageProfile, usesPathShadow } from "../src/lib/desk/stage-profiles.ts";
 import { DEFAULT_STAGED_RANGE_PF, type RangePfFloors } from "../src/lib/desk/range-qualification.ts";
 import { replayCosts, type Capture } from "./cts-h-replay.ts";
 
@@ -109,7 +109,7 @@ console.log(JSON.stringify(captures.map(capture=>{
   ...runStages(books, {
     interval, hours, preHours, stages, brackets, percentGrid, indications, costs,
     fastBrackets:!values["native-ranges"],minTpCost,rangePfFloors,bracketPfFloors,lastWindows,
-    batchBrackets:num(values["batch-brackets"]),
+    batchBrackets:num(values["batch-brackets"]) ?? (usesPathShadow(profile) ? 2 : undefined),
     auditMarket:values.progress ? (symbol,completed)=>process.stderr.write(`Completed ${completed}/${capture.books.length} ${symbol}\n`) : undefined,
     ...(values["max-open"] !== undefined || values["one-per-symbol"]
       ? { portfolio: { maxPositions: Number(values["max-open"] ?? MAX_LIVE_LEGS), hedge: !values["one-per-symbol"] } }

@@ -38,13 +38,82 @@ test("replay profiles change upstream evidence and retain the same independent L
   assert.deepEqual(responsive.slice(0, 3).map(stage => stage.window), [32,16,32]);
   assert.ok(inherited[2]!.variants?.every(variant => variant.inheritProtection));
   for (const profile of STAGE_PROFILES) {
-    const stages = stageProfile(profile);
-    assert.deepEqual(stages.at(-1), DEFAULT_EXEC_STAGE);
+    const stages = stageProfile(profile, null).map(stage =>
+      stage.variants ? {...stage,variants:stage.variants.slice(0,1)} : stage);
+    const final = profile === "responsive-carry" ? {...DEFAULT_EXEC_STAGE,carryClosedEvidence:true}
+      : profile === "responsive-path-25" ? {...DEFAULT_EXEC_STAGE,window:25,minSamples:25,minZ:1.65} : DEFAULT_EXEC_STAGE;
+    assert.deepEqual(stages.at(-1),final);
     const report = runStages(edgeBooks.slice(0, 1), { ...base, stages, indications: ["move"],
       brackets: [{range:"Test",tpPct:.006,slPct:.004,holdMin:60}], lastWindows: DEFAULT_LAST_WINDOWS });
     assert.equal(report.execution.window, 25);
     assert.deepEqual(report.stages.map(stage=>stage.stage), ["Base","Main","Real","Exec"]);
   }
+});
+
+test("final stage can take a closed snapshot of its unchanged strategy without backdated entries", ()=>{
+  const step = 60_000, start = 1_800_000_000_000;
+  const bars = Array.from({length:143}, (_, i): Bar => {
+    const o = 100 * 1.008 ** i;
+    return {t:start+i*step,o,h:o*1.007,l:o*.9998,c:o*1.006,v:100,closed:true};
+  });
+  const run = (carryClosedEvidence: boolean) => {
+    const first = DEFAULT_STAGES[1]!.variants![0]!;
+    const stages = [
+      {...DEFAULT_STAGES[0]!,minSamples:4,minZ:0},
+      {...DEFAULT_STAGES[1]!,minSamples:4,minZ:0,variants:[first]},
+      {...DEFAULT_STAGES[2]!,minSamples:25,minZ:0,variants:[first]},
+      {...DEFAULT_EXEC_STAGE,minZ:0,carryClosedEvidence},
+    ];
+    const openings: number[] = [];
+    let realCloses = 0, realAtQualification = -1;
+    const report = runStages([{symbol:"EDGE",bars}], {
+      interval:"1m",hours:2,preHours:1/60,stages,indications:["move"],
+      brackets:[{range:"Test",tpPct:.004,slPct:.004,holdMin:1}],
+      auditIntent: row => openings.push(row.t),
+      trace: row => {
+        if (row.stage !== 2) return;
+        realCloses++;
+        if (row.valid && realAtQualification<0) {
+          assert.equal(realCloses,25);
+          realAtQualification = bars[row.bar]!.t;
+        }
+      },
+    });
+    return {report,openings,realAtQualification};
+  };
+  const carried = run(true), fresh = run(false);
+  assert.equal(carried.report.execution.inheritedLanes,1);
+  assert.equal(carried.report.execution.inheritedCloses,25);
+  assert.equal(carried.openings[0],carried.realAtQualification+step);
+  assert.equal(fresh.openings[0],fresh.realAtQualification+26*step);
+  assert.ok(carried.report.book.net>0 && carried.report.book.trades>fresh.report.book.trades);
+});
+
+test("shadow continuation collects evidence while an invalid ancestor blocks every executable entry", ()=>{
+  const step = 60_000, start = 1_800_000_000_000;
+  const bars = Array.from({length:203}, (_, i): Bar => {
+    const o = 100 * 1.008 ** i;
+    return {t:start+i*step,o,h:o*1.007,l:o*(i>=100&&i<120 ? .995 : .9998),c:o*1.006,v:100,closed:true};
+  });
+  const first = DEFAULT_STAGES[1]!.variants![0]!;
+  const stages = [
+    {...DEFAULT_STAGES[0]!,minPf:3,minSamples:4,minZ:0,propagateShadow:true},
+    {...DEFAULT_STAGES[1]!,minSamples:4,minZ:0,variants:[first],propagateShadow:true},
+    {...DEFAULT_STAGES[2]!,minSamples:4,minZ:0,variants:[first],propagateShadow:true},
+    {...DEFAULT_EXEC_STAGE,minZ:0},
+  ];
+  const valid = new Map<string,boolean>();
+  const report = runStages([{symbol:"EDGE",bars}], {
+    interval:"1m",hours:3,preHours:1/60,stages,indications:["move"],
+    brackets:[{range:"Test",tpPct:.004,slPct:.004,holdMin:1}],
+    trace: row => valid.set(row.lane,row.valid),
+    auditIntent: row => {
+      const path = row.lane.split(" > ");
+      for (let i=1; i<=path.length; i++) assert.equal(valid.get(path.slice(0,i).join(" > ")),true);
+    },
+  });
+  assert.ok(report.execution.shadowEntries>0);
+  assert.ok(report.book.trades>0);
 });
 
 test("Last 0–5 forks independent positive and negative sets through Base, Main, Real and Exec",()=>{
