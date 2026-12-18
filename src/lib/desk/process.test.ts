@@ -299,6 +299,7 @@ test("coordinated shadow closes are invariant when bars arrive incrementally", (
   const opts = { coordinated: true, trailing: true, interval: "1m" } as const;
   const input = (data: Bar[]) => [{symbol:"BTC-USDT",bars:data}];
   const whole = syncBooks([], input(source), 10_000, DEFAULT_FLOORS, "bingx-public", opts);
+  assert.ok(!whole.cells.some(cell => cell.indication === "adxTrend" || cell.indication === "psarReversal"));
   const first = syncBooks([], input(source.slice(0, 60)), 10_000, DEFAULT_FLOORS, "bingx-public", opts);
   const rest = syncBooks(first.cells, input(source), 10_000, DEFAULT_FLOORS, "bingx-public", opts);
   assert.ok(whole.closes > 0);
