@@ -237,12 +237,13 @@ const MICRO_EXTRA_CONFIGS = INDICATIONS.flatMap((indication) =>
 );
 
 function coordinatedConfigs(trailing: boolean, preferences?: StrategySettings, step = REPLAY_HOUR) {
+  const enabledIndications = preferences?.enabledIndications ?? LEGACY_INDICATIONS;
   const candidates = (
     step <= 15 * 60_000 && preferences?.microExtended
       ? [...COORDINATED_CONFIGS, ...MICRO_EXTRA_CONFIGS]
       : COORDINATED_CONFIGS
-  ).filter(config => !isResearchIndication(config.indication) ||
-    (step === 60_000 && preferences?.enabledIndications.includes(config.indication)));
+  ).filter(config => enabledIndications.includes(config.indication) &&
+    (!isResearchIndication(config.indication) || step === 60_000));
   if (
     trailing &&
     (!preferences ||
@@ -1097,7 +1098,7 @@ export function syncBooks(
       ? EXECUTION_CONFIGS
       : coordinatedConfigs(options.trailing, options.trailRules, step);
   const indications = options?.coordinated
-    ? (options.trailRules?.enabledIndications ?? INDICATIONS)
+    ? (options.trailRules?.enabledIndications ?? LEGACY_INDICATIONS)
     : LEGACY_INDICATIONS;
   const cells: Cell[] = [];
   const cap = 240;
