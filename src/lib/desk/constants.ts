@@ -9,7 +9,9 @@ export const MAX_MUL = 2.5;
 export const ENGINE_VF = 1;
 export const TRAIL_PCT = 1.5;
 export const LIVE_BLOCK_COUNTS = [1, 3, 4, 5, 6] as const;
-export const LASTN = { eval: 50, valid: 15, disable: 12, minSamples: 4 };
+export const LASTN = { eval: 50, valid: 15, disable: 12, exec: 25, minSamples: 4 };
+export const DEFAULT_PREHISTORY_HOURS = 20 * 24;
+export const MAX_PREHISTORY_HOURS = 30 * 24;
 export const PF = {
   overall: 1.35,
   base: 1,
@@ -31,6 +33,7 @@ export const MAX_HOLD = 24;
 export const MODEL_STOP_RISK = 0.008;
 export const WIDE_TP_ATR = [0.8, 1, 1.2, 1.4, 1.6, 1.8, 2];
 export const WIDE_SL_OF_TP = [0.5, 0.75, 1, 1.25, 1.5];
+export const MAX_MINUTE_MARKETS = 50;
 export const MAX_LIVE_LEGS = 12;
 
 export const ACTIONS = [

@@ -1309,7 +1309,7 @@ export function SettingsPage() {
           <StrategyField name="marketCount" label="Markets in live paper feed" />
           <StrategyField name="maxPaperPositions" label="Maximum open paper positions" />
         </div>
-        <p className="muted detail-copy">The 1-minute feed is limited to 32 markets to fit BingX candle request limits. Other intervals support up to 60. Open paper positions remain monitored when this count changes.</p>
+        <p className="muted detail-copy">The 1-minute feed is limited to 50 markets to fit BingX candle request limits. Other intervals support up to 60. Open paper positions remain monitored when this count changes.</p>
         <div className="option-list">
           <label>
             <span>Evaluate extended ATR targets on 1–15 minute candles</span>
@@ -1320,6 +1320,11 @@ export function SettingsPage() {
             <span>Apply rolling paper qualification during replay</span>
             <input type="checkbox" checked={strategies.microReplayGate}
               onChange={(event) => setStrategies({ microReplayGate: event.currentTarget.checked })} />
+          </label>
+          <label>
+            <span>Paper entries through Base → Main → Real → Exec (stage sizing)</span>
+            <input type="checkbox" checked={strategies.stagedPaper}
+              onChange={(event) => setStrategies({ stagedPaper: event.currentTarget.checked })} />
           </label>
         </div>
       </Panel>

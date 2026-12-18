@@ -11,7 +11,7 @@ import {
   requireSymbol,
   type PrivateConnection,
 } from "../src/lib/desk/connections.ts";
-import { INDICATIONS, REPLAY_SYMBOLS, type Indication } from "../src/lib/desk/constants.ts";
+import { DEFAULT_PREHISTORY_HOURS, INDICATIONS, MAX_PREHISTORY_HOURS, REPLAY_SYMBOLS, type Indication } from "../src/lib/desk/constants.ts";
 import {
   account,
   approve,
@@ -40,11 +40,11 @@ import { captureReplay, renderReplay, runReplay, type Capture } from "./cts-h-re
 
 const HELP = `CTS-H BingX Trading Desk
   brief [--connection bingx-x02] [--symbol ETH-USDT]
-  replay [--connection bingx-x01|bingx-x02|both] [--hours 48] [--pre-hours 48] [--interval 1m|5m|15m|30m|1h|4h]
+  replay [--connection bingx-x01|bingx-x02|both] [--hours 48] [--pre-hours 480] [--interval 1m|5m|15m|30m|1h|4h]
          [--symbols BTC-USDT,ETH-USDT] [--end ISO] [--history-hours 132] [--input candles.json] [--capture candles.json]
          [--profile coordinated|filtered|baseline|both|all] [--indication NAME|all] [--range short|wide]
          [--strategies none|axis,block,dca,relate] [--min-pf 1.0] [--auto-pf on|off]
-         [--strategy-settings config.json] [--volume-factor 1.0] [--selected-only] [--independent-indications] [--reselect-hours 24] [--html report.html]
+         [--strategy-settings config.json] [--volume-factor 1.0] [--selected-only] [--independent-indications] [--candidate-selection fixed|rolling] [--reselect-hours 24] [--html report.html]
   doctor
   account --connection bingx-x02
   propose --connection bingx-x02 --symbol ETH-USDT --side long --qty N --stop N --target N --why TEXT
@@ -135,6 +135,7 @@ async function main() {
       "volume-factor": { type: "string" },
       "selected-only": { type: "boolean" },
       "independent-indications": { type: "boolean" },
+      "candidate-selection": { type: "string" },
       "reselect-hours": { type: "string" },
       "min-pf": { type: "string" },
       "auto-pf": { type: "string" },
@@ -200,7 +201,7 @@ async function main() {
   }
   if (command === "replay") {
     const hours = number(values.hours ?? "48", "replay hours", [1, 336]);
-    const preHours = number(values["pre-hours"] ?? String(hours), "prehistory hours", [1, 336]);
+    const preHours = number(values["pre-hours"] ?? String(DEFAULT_PREHISTORY_HOURS), "prehistory hours", [1, MAX_PREHISTORY_HOURS]);
     if (!Number.isInteger(hours) || !Number.isInteger(preHours))
       throw new Error("Use whole hours for the prehistory and holdout.");
     const interval = values.interval ?? "1h";
@@ -242,12 +243,17 @@ async function main() {
     if (chosen.some((key) => !STRATEGY_TYPES.some((type) => type === key)))
       throw new Error("Choose Axis, Block, DCA, Relate or none using lowercase names.");
     const activated =
-      values.strategies === undefined
+      values.strategies === undefined && !values["independent-indications"]
         ? {}
         : Object.fromEntries(STRATEGY_TYPES.map((key) => [key, chosen.includes(key)]));
     const volume = values["volume-factor"];
     const minimumPf = values["min-pf"];
     const autoPf = values["auto-pf"];
+    const candidateSelection = values["candidate-selection"];
+    if (candidateSelection !== undefined && candidateSelection !== "fixed" && candidateSelection !== "rolling")
+      throw new Error("Choose fixed or rolling candidate selection.");
+    if (candidateSelection === "rolling" && !profiles.includes("coordinated"))
+      throw new Error("Rolling candidate selection needs the coordinated replay profile.");
     const reselectHours = values["reselect-hours"] === undefined ? undefined :
       number(values["reselect-hours"], "reselection hours", [0, 336]);
     if (reselectHours !== undefined && !Number.isInteger(reselectHours))
@@ -315,6 +321,7 @@ async function main() {
           range,
           selectedOnly: values["selected-only"],
           independentIndications: values["independent-indications"],
+          candidateSelection,
           reselectHours,
         }),
       );

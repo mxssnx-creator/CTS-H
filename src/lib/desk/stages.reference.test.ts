@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Bar } from "./process.ts";
-import { DEFAULT_STAGES, runStages, type StageOpts } from "./stages.ts";
+import { createStagedSession, DEFAULT_EXEC_STAGE, DEFAULT_LAST_WINDOWS, DEFAULT_PERCENT_GRID, DEFAULT_STAGES,
+  runStages, stageBaseConfigs, withStageManagement, type StageEntryIntent, type StageOpts } from "./stages.ts";
 
 function walk(n: number, seed: number, edge = 0, step = 900_000): Bar[] {
   let x = seed >>> 0;
@@ -29,11 +30,143 @@ const flatBooks = Array.from({ length: 6 }, (_, k) => ({ symbol: `N${k}-USDT`, b
 const base: StageOpts = { interval: "15m", hours: 240, preHours: 72 };
 type Row = { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number; valid: boolean };
 
+test("Last 0–5 forks independent positive and negative sets through Base, Main, Real and Exec",()=>{
+  const stages=[...DEFAULT_STAGES.map(stage=>({...stage,minZ:0,minSamples:4,minPf:1.05,variants:stage.variants?.slice(0,1)})),
+    {...DEFAULT_EXEC_STAGE,minZ:0,minSamples:4,minPf:1.05}];
+  const history=new Map<string,number[]>();
+  const positive=new Set<string>(), negative=new Set<string>();
+  const intents:StageEntryIntent[]=[];
+  const report=runStages(edgeBooks.slice(0,1),{...base,stages,lastWindows:DEFAULT_LAST_WINDOWS,
+    brackets:[{range:"Test",tpPct:.006,slPct:.004,holdMin:60}],indications:["move"],
+    auditIntent:row=>intents.push(row),trace:row=>{
+      const closes=history.get(row.lane) ?? [];
+      closes.push(row.pnl);
+      history.set(row.lane,closes);
+      const match=[...row.lane.matchAll(/\|last=([0-5]):(neutral|positive|negative)/g)].at(-1)!;
+      if (!row.valid || match[2]==="neutral") return;
+      const recent=closes.slice(-Number(match[1]));
+      assert.equal(recent.length,Number(match[1]));
+      const mean=recent.reduce((sum,value)=>sum+value,0)/recent.length;
+      if (match[2]==="positive") { assert.ok(mean>0); positive.add(row.lane); }
+      else { assert.ok(mean<0); negative.add(row.lane); }
+    }});
+  assert.ok(positive.size && negative.size);
+  assert.equal(report.execution.window,25);
+  assert.deepEqual(report.stages.map(stage=>stage.stage),["Base","Main","Real","Exec"]);
+  for(let i=0;i<report.stages.length;i++) {
+    const stage=report.stages[i]!;
+    assert.equal(Object.keys(stage.lastWindows).length,11);
+    const parents=i===0 ? 2 : report.stages[i-1]!.everValid;
+    assert.ok(parents>0);
+    for (const row of Object.values(stage.lastWindows)) assert.equal(row.lanes,parents);
+  }
+  assert.ok(intents.length>0,"qualified Exec lanes should produce an entry in the positive-edge fixture");
+  for (const intent of intents) assert.match(intent.lane,/ > Real:.* > Exec:/);
+});
+
+test("grouped Last replay preserves stage totals and the globally ranked execution book",()=>{
+  const stages=DEFAULT_STAGES.map(stage=>({...stage,minZ:0,minSamples:4,minPf:1.05,variants:stage.variants?.slice(0,1)}));
+  const opts:StageOpts={...base,stages,lastWindows:DEFAULT_LAST_WINDOWS,
+    brackets:[{range:"Test",tpPct:.006,slPct:.004,holdMin:60},{range:"Test2",tpPct:.008,slPct:.006,holdMin:90}],
+    indications:["move","break"],batchBrackets:1,
+    portfolio:{maxPositions:2,hedge:true}};
+  const grouped=runStages(edgeBooks.slice(0,2),{...opts,batchByIndication:true});
+  const together=runStages(edgeBooks.slice(0,2),{...opts,batchByIndication:false});
+  assert.ok(grouped.book.trades>0);
+  assert.deepEqual(grouped.execution,together.execution);
+  assert.deepEqual(grouped.bookBySymbol,together.bookBySymbol);
+  assert.deepEqual(grouped.bookBreakdown,together.bookBreakdown);
+  assert.deepEqual(grouped.stages.map(s=>[s.lanes,s.everValid,s.entriesReceived,s.activeCloses]),
+    together.stages.map(s=>[s.lanes,s.everValid,s.entriesReceived,s.activeCloses]));
+  assert.ok(Math.abs(grouped.book.net-together.book.net)<1e-10);
+});
+
+test("the fast 1m presets preserve an equal target and stop across all four exact pairs",()=>{
+  const [config]=stageBaseConfigs("1m",["move"],["micro"],undefined,DEFAULT_PERCENT_GRID,true);
+  const fast=config!.brackets.filter(bracket=>bracket.range.startsWith("Sprint")||bracket.range.startsWith("Quick"));
+  assert.equal(fast.length,4);
+  for (const bracket of fast) {
+    assert.ok("tpPct" in bracket);
+    assert.equal(bracket.tpPct,bracket.slPct);
+    assert.ok(bracket.holdMin<=5);
+  }
+});
+
+test("the six managed Block counts each receive every qualified parent set",()=>{
+  const management=Array.from({length:6},(_,i)=>({id:`test-block-${i+1}`,axisRatio:.15,
+    block:{count:i+1,mode:"shared" as const,ratio:.12,targetShare:.6}}));
+  const stages=DEFAULT_STAGES.map((stage,i)=>({...stage,minZ:0,minSamples:4,minPf:1.05,
+    variants:i===2 ? withStageManagement(stage.variants!.slice(0,1),management) : stage.variants?.slice(0,1)}));
+  const report=runStages(edgeBooks.slice(0,2),{...base,stages,indications:["move"],
+    brackets:[{range:"Test",tpPct:.006,slPct:.004,holdMin:60}]});
+  const [,main,real]=report.stages;
+  assert.ok(main!.everValid>0);
+  for (const plan of management) {
+    const variant=Object.entries(real!.variants).find(([key])=>key.endsWith(plan.id))?.[1];
+    assert.ok(variant);
+    assert.equal(variant.lanes,main!.everValid);
+    assert.ok(variant.trades>0);
+  }
+  assert.equal(report.execution.window,25);
+});
+
+test("each TP × SL pair has its own stage lineage and final admission", () => {
+  const closes: Row[] = [];
+  const intents: StageEntryIntent[] = [];
+  const stages = DEFAULT_STAGES.map(stage => ({ ...stage, minZ: 0, minPf: 1.05, minSamples: 4,
+    variants: stage.variants?.slice(0, 1) }));
+  const r = runStages(edgeBooks.slice(0, 2), {
+    ...base, stages, indications: ["move"],
+    brackets: [
+      { range: "Test", tpPct: .006, slPct: .004, holdMin: 60 },
+      { range: "Below cost", tpPct: .0005, slPct: .004, holdMin: 60 },
+    ],
+    percentGrid: { tp: [1, 1.25, 1], sl: [.8, 1] },
+    trace: row => closes.push(row), auditIntent: row => intents.push(row),
+  });
+  assert.equal(r.bracketConfigs.length, 8);
+  assert.equal(r.execution.window, 25);
+  assert.ok(intents.length > 0);
+  for (const { id, range } of r.bracketConfigs) {
+    const [baseRow, mainRow, realRow] = r.stages.map(stage => stage.brackets[id]!);
+    assert.equal(baseRow!.lanes, 4);
+    assert.equal(mainRow!.lanes, baseRow!.everValid);
+    assert.equal(realRow!.lanes, mainRow!.everValid);
+    if (range === "Below cost") {
+      assert.equal(baseRow!.closedSamples, 0);
+      assert.ok(baseRow!.costRejected > 0);
+      assert.equal(mainRow!.entriesReceived, 0);
+    } else assert.ok(baseRow!.closedSamples > 0);
+  }
+  const closedByLane = new Map<string, Row[]>();
+  for (const row of closes) {
+    const laneRows = closedByLane.get(row.lane) ?? [];
+    laneRows.push(row);
+    closedByLane.set(row.lane, laneRows);
+  }
+  for (const intent of intents) {
+    const bracket = r.bracketConfigs.find(b => intent.lane.includes(b.id));
+    assert.ok(bracket && "tpPct" in bracket);
+    assert.ok(Math.abs((intent.target / intent.entry - 1) * intent.side - bracket.tpPct) < 1e-12);
+    assert.ok(Math.abs((1 - intent.stop / intent.entry) * intent.side - bracket.slPct) < 1e-12);
+    const [first, second] = edgeBooks[0]!.bars;
+    const index = (intent.t - first!.t) / (second!.t - first!.t);
+    const evidence = closedByLane.get(intent.lane)!.filter(row => row.bar < index).slice(-25);
+    assert.equal(evidence.length, 25);
+    assert.ok(evidence.reduce((sum, row) => sum + row.pnl, 0) > 0);
+    assert.ok(intent.pf >= stages[2]!.minPf);
+  }
+  assert.equal(Object.values(r.bookBreakdown.bracket ?? {}).reduce((sum, row) => sum + row.trades, 0), r.book.trades);
+});
+
 // ---------- Rule 1: PF persists through every stage when Base has a real edge; many orders.
 test("R1 edge persists: realized PF stays above 1.25 at Base, Main, Real and in the book", () => {
   const r = runStages(edgeBooks, { ...base, indications: ["move"] });
   for (const s of r.stages) assert.ok(s.pf > 1.25 && s.activeCloses > 100, `${s.stage} pf ${s.pf} n ${s.activeCloses}`);
-  assert.ok(r.book.pf > 1.25 && r.book.trades > 100, `book pf ${r.book.pf} n ${r.book.trades}`);
+  assert.equal(r.execution.window, 25);
+  assert.ok(r.execution.insufficient > 0);
+  assert.equal(r.execution.selected, r.book.trades);
+  assert.ok(r.book.pf > 1.25 && r.book.trades >= 25, `book pf ${r.book.pf} n ${r.book.trades}`);
 });
 
 // ---------- Rule 2: no edge, no orders in the book.
@@ -148,7 +281,7 @@ test("L3 performance budget", () => {
   assert.ok(performance.now() - t0 < 15_000);
 });
 
-// ---------- Regression: pinned output (stable v1.0.0) on a fixed dataset. Update only with docs/STAGES.md.
+// ---------- Regression: pinned output (stable v1.3.0) on a fixed dataset. Update only with docs/STAGES.md.
 test("G1 regression snapshot", () => {
   const r = runStages(edgeBooks, { ...base, indications: ["move"] });
   const snap = {
@@ -166,5 +299,36 @@ const SNAPSHOT = {
   everValid: [236, 598, 2137],
   closes: [6802, 4623, 11978],
   pf: [1.557, 1.392, 1.66],
-  book: [135, 1.368, 0.895],
+  book: [27, 1.99, 0.3447],
 };
+
+
+test("streamed open and close events match the batch execution book", () => {
+  const batchIntents: StageEntryIntent[] = [];
+  const onlineIntents: StageEntryIntent[] = [];
+  const opts = { ...base, indications: ["move"] as const };
+  const expected = runStages(edgeBooks, { ...opts, auditIntent: (intent) => batchIntents.push(intent) });
+  assert.ok(expected.book.trades > 0);
+  assert.equal(batchIntents.length, expected.book.trades);
+  const online = createStagedSession({ ...opts, auditIntent: (intent) => onlineIntents.push(intent) });
+  for (const { symbol, bars } of edgeBooks) {
+    const chosen = batchIntents.find((intent) => intent.symbol === symbol);
+    const index = chosen ? bars.findIndex((bar) => bar.t === chosen.t) : -1;
+    if (index < 0) online.append(symbol, bars, { final: true });
+    else {
+      online.append(symbol, bars.slice(0, index));
+      assert.throws(() => online.append(symbol, [bars[index + 1]!]), /missing staged candle/);
+      online.openAt(symbol, bars[index]!.t, bars[index]!.o);
+      online.openAt(symbol, bars[index]!.t, bars[index]!.o * 2);
+      online.append(symbol, bars.slice(index - 1), { final: true });
+    }
+  }
+  assert.deepEqual(onlineIntents, batchIntents);
+  assert.deepEqual({ ...online.report(), ms: 0 }, { ...expected, ms: 0 });
+  assert.ok(Math.abs(expected.book.net - (expected.book.grossProfit - expected.book.grossLoss)) < 1e-10);
+  const capped = runStages(edgeBooks, { ...opts, portfolio: { maxPositions: 1, hedge: false } });
+  assert.equal(capped.execution.selected, capped.book.trades);
+  assert.equal(capped.execution.portfolioRejected + capped.book.trades, expected.book.trades);
+  assert.ok(capped.execution.portfolioRejected > 0);
+  assert.deepEqual(capped.stages, expected.stages);
+});

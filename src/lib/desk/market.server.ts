@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Bingx, BingxError, requireRows } from "./bingx.server.ts";
 import { requireConnection, requireSymbol, type ConnectionId } from "./connections.ts";
-import { PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constants.ts";
+import { MAX_MINUTE_MARKETS, PREFERRED_SYMBOLS, REPLAY_SYMBOLS } from "./constants.ts";
 import { saneBars } from "./heal.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "./intervals.ts";
 import type { Bar } from "./process.ts";
@@ -16,7 +16,7 @@ const KLINE_LOOKBACK: Record<CandleInterval, number> = {
   "1h": 132,
   "4h": 132,
 };
-const KLINE_MIN_SPACING = 1_250;
+const KLINE_MIN_SPACING = 900;
 
 export type Quote = {
   symbol: string;
@@ -298,7 +298,7 @@ export async function loadSnapshot(
   const client = new Bingx(requireConnection(connection));
   const step = CANDLE_INTERVALS[interval];
   const symbols = REPLAY_SYMBOLS.slice(0, Math.max(1, Math.min(
-    interval === "1m" ? 32 : 60, Number.isFinite(marketCount) ? Math.round(marketCount) : 16,
+    interval === "1m" ? MAX_MINUTE_MARKETS : 60, Number.isFinite(marketCount) ? Math.round(marketCount) : 16,
   )));
   // The brief delay after each boundary gives the exchange time to finalize the candle.
   const end = Math.floor((client.now() - 3_000) / step) * step;

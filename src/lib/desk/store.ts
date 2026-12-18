@@ -55,6 +55,12 @@ import {
 } from "./strategies.ts";
 import { closePnl, comboId, positionNotional, stopCappedQty } from "./math.ts";
 import { CANDLE_INTERVALS, isCandleInterval, type CandleInterval } from "./intervals.ts";
+import { createStagedPaper, selectStagedPaperPositions } from "./staged-paper.ts";
+
+const stagedSessions = new WeakMap<RelationLedger, {
+  key: string;
+  score: ReturnType<typeof createStagedPaper>;
+}>();
 
 export type DeskEvent = { t: number; kind: string; msg: string };
 
@@ -329,6 +335,7 @@ export const useDesk = create<DeskState>((set, get) => ({
       writePreferences(s.connection, { ...s, strategies, intervalProfiles });
       const focus = REPLAY_SYMBOLS.indexOf(s.focus) >= strategies.marketCount ? REPLAY_SYMBOLS[0]! : s.focus;
       const rescore =
+        strategies.stagedPaper !== s.strategies.stagedPaper ||
         strategies.microTargetCosts !== s.strategies.microTargetCosts ||
         strategies.microHoldMinutes !== s.strategies.microHoldMinutes ||
         strategies.microExtended !== s.strategies.microExtended ||
@@ -370,12 +377,15 @@ export const useDesk = create<DeskState>((set, get) => ({
       events: log(s.events, "halt", s.phase === "halted" ? "entries resumed" : "entries halted"),
     })),
   rewalk: () =>
-    set((s) => ({
-      cells: [],
-      internFills: [],
-      barSig: "",
-      events: log(s.events, "bar", "rewalk armed — next closed bars rescore"),
-    })),
+    set((s) => {
+      stagedSessions.delete(s.relationLedger);
+      return {
+        cells: [],
+        internFills: [],
+        barSig: "",
+        events: log(s.events, "bar", "rewalk armed — next closed bars rescore"),
+      };
+    }),
   flattenOwned: () =>
     set((s) => {
       if (!s.allow.flatten_own) return { events: log(s.events, "deny", "flatten_own denied") };
@@ -524,7 +534,33 @@ export const useDesk = create<DeskState>((set, get) => ({
         events = log(events, "heal", notes.join(", "));
       let phase: DeskState["phase"] = s.phase === "halted" ? "halted" : "intern-pre";
       const bookInterval = flags?.resetHistory ? s.strategies.interval : s.bookInterval;
-      if (sig !== s.barSig && bookInterval === s.strategies.interval) {
+      const stagedMode = s.strategies.stagedPaper;
+      let stagedIntents: ReturnType<ReturnType<typeof createStagedPaper>> = [];
+      if (stagedMode && s.allow.intern_arm && s.allow.intern_all_pre && !flags?.stale &&
+        bookInterval === s.strategies.interval) {
+        const permissions = {
+          normal: s.toggles.normal && s.allow.enable_normal_live,
+          trailing: s.toggles.trailing && s.allow.trail_1_5,
+          axis:s.allow.axis_volume,
+          block:s.allow.block_volume,
+          dca:s.allow.enable_dca,
+          relate:s.allow.enable_relate,
+        };
+        const profile = JSON.stringify([s.strategies, s.floors, permissions]);
+        let cached = stagedSessions.get(s.relationLedger);
+        if (!cached || cached.key !== profile || flags?.resetHistory) {
+          cached = { key: profile, score: createStagedPaper(s.strategies, s.floors, permissions) };
+          stagedSessions.set(s.relationLedger, cached);
+        }
+        stagedIntents = cached.score(activeBooks, prices, ts);
+        if (stagedIntents.length && s.allow.promote_real && phase !== "halted") {
+          phase = "performing";
+          events = log(events, "promote", `${stagedIntents.length} staged entries passed Last-25`);
+        }
+      } else if (!stagedMode) {
+        stagedSessions.delete(s.relationLedger);
+      }
+      if (!stagedMode && sig !== s.barSig && bookInterval === s.strategies.interval) {
         if (s.allow.intern_arm && s.allow.intern_all_pre) {
           const replay = syncBooks(
             cells,
@@ -554,13 +590,28 @@ export const useDesk = create<DeskState>((set, get) => ({
           events = log(events, "deny", "intern scoring denied — relations held");
         }
       }
-      if (phase !== "halted" && s.allow.promote_real && cells.some((cell) => cell.validExec && !cell.disabled))
+      if (!stagedMode && phase !== "halted" && s.allow.promote_real && cells.some((cell) => cell.validExec && !cell.disabled))
         phase = "performing";
       let positions = s.positions;
       let coord = s.coord;
       const scope = positionScope(s.connection);
       const lastEntries = { ...s.lastEntries };
+      if (stagedMode && phase === "performing" && s.toggles.autoEntries &&
+        s.allow.live_paper_execute && canAffect(s.connection) && stagedIntents.length) {
+        const { owned } = partition(positions, scope);
+        const add = selectStagedPaperPositions(stagedIntents, owned, scope, bookInterval, ts, {
+          maxPositions: s.strategies.maxPaperPositions,
+          hedge: s.toggles.hedge,
+          trailing: s.toggles.trailing && s.allow.trail_1_5,
+          normal: s.toggles.normal && s.allow.enable_normal_live,
+        });
+        if (add.length) {
+          positions = [...positions, ...add];
+          events = log(events, "open", `staged paper +${add.length} ${scope.system}/${scope.connection}`);
+        }
+      }
       if (
+        !stagedMode &&
         phase === "performing" &&
         s.toggles.autoEntries &&
         s.allow.live_paper_execute &&

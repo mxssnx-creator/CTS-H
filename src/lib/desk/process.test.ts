@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_FLOORS, INDICATIONS } from "./constants.ts";
-import { blockQty, clampAxisPartial, clampBlockVol } from "./math.ts";
-import { buildSeries, cellRollup, exitOnBar, indicationBoard, markPositions, mergeFills, signalAt, simulateSessions, sizedNotional, syncBooks, type Bar, type LivePos } from "./process.ts";
+import { DEFAULT_FLOORS, INDICATIONS, POSITION_RT_COST_PCT } from "./constants.ts";
+import { blockQty, clampAxisPartial, clampBlockVol, closePnl, positionNotional, stopCappedQty } from "./math.ts";
+import { buildSeries, cellRollup, exitOnBar, indicationBoard, markPositions, mergeFills, openFromPerforming, signalAt, simulateSessions, sizedNotional, syncBooks, type Bar, type LivePos } from "./process.ts";
+
+import { normalizeStrategies } from "./strategies.ts";
 
 function bars(n = 90, drift = 0.003): Bar[] {
   const out: Bar[] = [];
@@ -189,7 +191,7 @@ test("all indications use only candles available at the signal time", () => {
   }
 });
 
-test("an indication remains ineligible until its own Base evaluation passes", async () => {
+test("execution needs 25 closed results and rechecks the exact trailing window", async () => {
   const { gateCell } = await import("./process.ts");
   const [cell] = syncBooks([], [{ symbol: "BTC-USDT", bars: bars(30) }], 1000, DEFAULT_FLOORS).cells;
   assert.ok(cell);
@@ -197,9 +199,20 @@ test("an indication remains ineligible until its own Base evaluation passes", as
   Object.assign(cell, { n: 5, net: 3, pf: 4, lastN: [1, 1, 1, 1, -1] });
   gateCell(cell, DEFAULT_FLOORS);
   assert.equal(cell.validExec, false);
-  Object.assign(cell, { n: 6, net: 4, pf: 5, lastN: [1, 1, 1, 1, -1, 1] });
+  Object.assign(cell, { n: 24, net: 24, pf: 4, lastN: Array(24).fill(1) });
+  gateCell(cell, DEFAULT_FLOORS);
+  assert.equal(cell.validExec, false);
+  cell.lastN.push(1);
+  cell.n++;
   gateCell(cell, DEFAULT_FLOORS);
   assert.equal(cell.validExec, true);
+
+  Object.assign(cell, { n: 50, net: 100, pf: 4, lastN: [...Array(25).fill(5), ...Array(10).fill(-3), ...Array(15).fill(1)] });
+  gateCell(cell, DEFAULT_FLOORS);
+  assert.equal(cell.validExec, false, "positive lifetime and last 15 cannot override a losing last 25");
+  cell.lastN = [...Array(25).fill(-2), ...Array(25).fill(1)];
+  gateCell(cell, DEFAULT_FLOORS);
+  assert.equal(cell.validExec, true, "older closes do not enter the final window");
 });
 
 test("post-Base replay emits fixed, directional closes without selecting one configuration", () => {
@@ -224,4 +237,54 @@ test("the opt-in multi-timeframe trend reads only closed minute frames", () => {
   const prefix = minuteBars.slice(0, 360);
   assert.equal(signalAt("baseTrendEfficiency", prefix, buildSeries(prefix), 359), 1);
   assert.equal(signalAt("baseTrendEfficiency", hourBars, buildSeries(hourBars), 359), 0);
+});
+
+
+test("automatic entry ranks qualifying configurations by their latest 25 closes", () => {
+  const [base] = syncBooks([], [{ symbol: "BTC-USDT", bars: bars(30) }], 1000, DEFAULT_FLOORS).cells;
+  assert.ok(base);
+  const a = {
+    ...base, id: "lifetime", validExec: true, disabled: false, liveFloor: true,
+    signal: 1 as const, indication: "move" as const, net: 50, pf: 10,
+    lastN: [...Array(10).fill(-1), ...Array(15).fill(1)],
+  };
+  const b = { ...a, id: "recent", pf: 2, lastN: [...Array(6).fill(-1), ...Array(19).fill(1)] };
+  const positions = openFromPerforming([a, b], { "BTC-USDT": { price: 100, atr: 1 } }, 10_000,
+    { axis: false, block: false, hedge: true, normalLive: true },
+    { system: "CTS-H", connection: "bingx-public" });
+  assert.equal(positions.length, 1);
+  assert.equal(positions[0]!.configId, "recent");
+});
+
+test("coordinated shadow closes are invariant when bars arrive incrementally", () => {
+  const source = bars(105, 0.007);
+  const opts = { coordinated: true, trailing: true, interval: "1m" } as const;
+  const input = (data: Bar[]) => [{symbol:"BTC-USDT",bars:data}];
+  const whole = syncBooks([], input(source), 10_000, DEFAULT_FLOORS, "bingx-public", opts);
+  const first = syncBooks([], input(source.slice(0, 60)), 10_000, DEFAULT_FLOORS, "bingx-public", opts);
+  const rest = syncBooks(first.cells, input(source), 10_000, DEFAULT_FLOORS, "bingx-public", opts);
+  assert.ok(whole.closes > 0);
+  assert.equal(first.closes + rest.closes, whole.closes);
+  assert.deepEqual(rest.cells, whole.cells);
+});
+
+
+test("coordinated qualification fills a prior signal at the next open and checks that candle's stop", () => {
+  const source = bars(24, 0.008).map((bar) => ({ ...bar, closed: true }));
+  const entryBar = source[22]!;
+  entryBar.o += 20;
+  entryBar.h = entryBar.o + 5;
+  entryBar.l = entryBar.o - 15;
+  entryBar.c = entryBar.o;
+  const result = syncBooks([], [{ symbol: "BTC-USDT", bars: source }], 10_000, DEFAULT_FLOORS, "bingx-public", {
+    coordinated: true, trailing: false, interval: "1m",
+    trailRules: normalizeStrategies({ enabledIndications: ["move"], wideRange: false }),
+  });
+  const fill = result.internFills.find(row => row.combo === "tp0.50_sl1.00" && row.ts === entryBar.t);
+  assert.ok(fill);
+  const distance = Math.max(buildSeries(source).atr[21]! * 0.5, entryBar.o * POSITION_RT_COST_PCT * 1.5);
+  const qty = stopCappedQty(positionNotional(10_000), entryBar.o, distance, POSITION_RT_COST_PCT, 1);
+  assert.equal(fill.side, 1);
+  assert.equal(fill.px, entryBar.o - distance);
+  assert.ok(Math.abs(fill.pnl - closePnl(1, entryBar.o, fill.px, qty)) < 1e-10);
 });

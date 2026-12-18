@@ -1,6 +1,6 @@
 import { DEFAULT_TRAILS, type TrailSettings } from "./management.ts";
-import { INDICATIONS, MAX_MUL, MODEL_STOP_RISK, type Indication } from "./constants.ts";
-import { closePnl, profitFactor, stopCappedQty } from "./math.ts";
+import { INDICATIONS, MAX_MINUTE_MARKETS, MAX_MUL, MODEL_STOP_RISK, RESEARCH_INDICATIONS, type Indication } from "./constants.ts";
+import { closePnl, profitFactor } from "./math.ts";
 import { isCandleInterval, type CandleInterval } from "./intervals.ts";
 
 export const STRATEGY_TYPES = ["axis", "block", "dca", "relate"] as const;
@@ -56,8 +56,12 @@ export type StrategySettings = TrailSettings &
     autoPfRecent: boolean;
     microExtended: boolean;
     microReplayGate: boolean;
+    stagedPaper: boolean;
     interval: CandleInterval;
   };
+
+const minuteOnly = new Set<Indication>(RESEARCH_INDICATIONS);
+const standardIndications = INDICATIONS.filter(indication=>!minuteOnly.has(indication));
 
 export const DEFAULT_STRATEGIES: StrategySettings = {
   ...DEFAULT_TRAILS,
@@ -74,18 +78,19 @@ export const DEFAULT_STRATEGIES: StrategySettings = {
   microReselectHours: 0,
   microExtended: false,
   microReplayGate: false,
+  stagedPaper: false,
   interval: "1h",
-  enabledIndications: ["break", "ema", "rangeFade"],
+  enabledIndications: standardIndications,
   shortRange: true,
   wideRange: true,
-  axis: false,
-  block: false,
-  dca: false,
-  relate: false,
+  axis: true,
+  block: true,
+  dca: true,
+  relate: true,
   axisRatio: 0.1,
   axisPf: 1.25,
-  axisSamples: 6,
-  axisLookback: 15,
+  axisSamples: 25,
+  axisLookback: 25,
   blockLevels: 2,
   blockRatio: 0.15,
   blockTargetShare: 0.4,
@@ -97,8 +102,8 @@ export const DEFAULT_STRATEGIES: StrategySettings = {
   relateSteps: 3,
   relateRatio: 0.1,
   relatePf: 1.2,
-  relateSamples: 6,
-  relateLookback: 15,
+  relateSamples: 25,
+  relateLookback: 25,
   relateMode: "shared",
   relateScope: "symbol",
 };
@@ -109,7 +114,6 @@ export function defaultForInterval(interval: CandleInterval): StrategySettings {
       ...DEFAULT_STRATEGIES,
       interval,
       marketCount: 60,
-      enabledIndications: ["macd"],
       minimumPf: 1.35,
       microExtended: true,
       microHoldMinutes: 240,
@@ -117,8 +121,8 @@ export function defaultForInterval(interval: CandleInterval): StrategySettings {
     };
   }
   if (interval === "1m" || interval === "5m")
-    return { ...DEFAULT_STRATEGIES, interval, marketCount: interval === "1m" ? 32 : 60,
-      enabledIndications: [] };
+    return { ...DEFAULT_STRATEGIES, interval, marketCount: interval === "1m" ? MAX_MINUTE_MARKETS : 60,
+      enabledIndications: interval === "1m" ? INDICATIONS : standardIndications, microReplayGate: interval === "1m" };
   return { ...DEFAULT_STRATEGIES, interval };
 }
 
@@ -135,6 +139,7 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
     "autoPfRecent",
     "microExtended",
     "microReplayGate",
+    "stagedPaper",
   ] as const) {
     const value = input[key];
     if (typeof value === "boolean") config[key] = value;
@@ -146,6 +151,7 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
   }
   if (typeof input.interval === "string" && isCandleInterval(input.interval))
     config.interval = input.interval;
+  if (!Array.isArray(input.enabledIndications) && config.interval==="1m") config.enabledIndications=INDICATIONS;
   for (const key of Object.keys(STRATEGY_LIMITS) as StrategyNumber[]) {
     const value = input[key];
     if (typeof value !== "number" || !Number.isFinite(value)) continue;
@@ -160,7 +166,7 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
   }
   if (config.axisSamples > config.axisLookback) config.axisSamples = config.axisLookback;
   if (config.relateSamples > config.relateLookback) config.relateSamples = config.relateLookback;
-  if (config.interval === "1m") config.marketCount = Math.min(config.marketCount, 32);
+  if (config.interval === "1m") config.marketCount = Math.min(config.marketCount, MAX_MINUTE_MARKETS);
   if (input.blockMode === "additive" || input.blockMode === "shared")
     config.blockMode = input.blockMode;
   if (input.relateMode === "additive" || input.relateMode === "shared")
@@ -266,12 +272,14 @@ export function managedEntry(
   if (sizing.relate) actions.relate++;
   const funded = notional * Math.min(MAX_MUL, 1 + axis + relativity);
   const side = target > entry ? 1 : -1;
-  const maxQty = stopCappedQty(funded, entry, Math.abs(entry - stop), cost, side);
+  const riskBudget = notional * MODEL_STOP_RISK;
+  const unitRisk = -closePnl(side,entry,stop,1,cost);
+  const maxQty = Math.min(funded/entry, unitRisk > 0 ? riskBudget/unitRisk : Infinity);
   const blockSteps =
     settings.block &&
     settings.blockRatio > 0 &&
     recent &&
-    recent.n >= 4 &&
+    recent.n >= settings.axisSamples &&
     recent.pf >= settings.blockPf
       ? settings.blockLevels
       : 0;
@@ -293,7 +301,7 @@ export function managedEntry(
     stop,
     seedQty,
     maxQty,
-    riskBudget: funded * MODEL_STOP_RISK,
+    riskBudget,
     notionalBudget: funded,
     blockSteps,
     blockFilled: 0,

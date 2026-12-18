@@ -134,7 +134,7 @@ test("a real edge keeps PF high through every stage with many orders; no edge yi
     assert.ok(s.activeCloses > 100, `${s.stage} closes ${s.activeCloses}`);
     assert.ok(s.pf > 1.25, `${s.stage} realized PF ${s.pf}`);
   }
-  assert.ok(r.book.trades > 100 && r.book.pf > 1.25, `book ${r.book.trades} ${r.book.pf}`);
+  assert.ok(r.book.trades >= 25 && r.book.pf > 1.25, `book ${r.book.trades} ${r.book.pf}`);
   const flat = Array.from({ length: 6 }, (_, k) => ({ symbol: `N${k}-USDT`, bars: planted(22 + 288 + 960, k + 11, 0) }));
   assert.equal(runStages(flat, { interval: "15m", hours: 240, preHours: 72, indications: ["move"] }).book.trades, 0);
 });
