@@ -26,6 +26,7 @@ const isolated = {axis:false,block:false,dca:false,relate:false};
 
 test("defaults enable the core indications and all four strategies while keeping unvalidated families opt-in", () => {
   assert.deepEqual(defaultForInterval("1m").enabledIndications, LEGACY_INDICATIONS);
+  assert.deepEqual(normalizeStrategies({ interval: "1m" }).enabledIndications, LEGACY_INDICATIONS);
   assert.equal(defaultForInterval("1m").marketCount, 50);
   assert.equal(defaultForInterval("1m").microReplayGate, true);
   assert.deepEqual(defaultForInterval("5m").enabledIndications, LEGACY_INDICATIONS);
