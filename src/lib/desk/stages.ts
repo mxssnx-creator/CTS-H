@@ -1,6 +1,6 @@
 import { lastExecutionPf } from "./execution-gate.ts";
 import {
-  INDICATIONS, LASTN, LIVE_SHORT, MAX_HOLD, MODEL_STOP_RISK, POSITION_RT_COST_PCT, RESEARCH_INDICATIONS, SHORT_SL, SHORT_TP,
+  DEFAULT_PREHISTORY_HOURS, INDICATIONS, LASTN, LIVE_SHORT, MAX_HOLD, MODEL_STOP_RISK, POSITION_RT_COST_PCT, RESEARCH_INDICATIONS, SHORT_SL, SHORT_TP,
   WIDE_SL_OF_TP, WIDE_TP_ATR, type Indication,
 } from "./constants.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "./intervals.ts";
@@ -12,7 +12,7 @@ import { managementShares, validManagement, type Management } from "./portfolio-
 import { configuredPfFloor, validatePfFloors, type RangePfFloors } from "./range-qualification.ts";
 
 /**
- * Staged lane pipeline. Stable reference: docs/STAGES.md (v1.3.0).
+ * Staged lane pipeline. Stable reference: docs/STAGES.md (v1.4.0).
  *
  *   Base  one lane per position configuration (indication x bracket). Every lane evaluates every
  *         entry it sees, continuously, on closed bars.
@@ -28,7 +28,7 @@ import { configuredPfFloor, validatePfFloors, type RangePfFloors } from "./range
  */
 
 /** Version of the staged lane semantics in docs/STAGES.md. */
-export const STAGES_VERSION = "1.3.0";
+export const STAGES_VERSION = "1.4.0";
 
 export type Variant = {
   key: string;
@@ -36,6 +36,8 @@ export type Variant = {
   trail: TrailRules;
   /** Multiplies the hold limit inherited from Base. */
   holdMul: number;
+  /** Optional per-variant closed-result minimum used by automatic hold/pause selection. */
+  minSamples?: number;
   /** Inherit the previous stage’s protection while applying this lane’s hold, size and pause. */
   inheritProtection?: boolean;
   /** Apply the loss-streak size reduction to this lane's positions. */
@@ -64,6 +66,10 @@ export type StageGate = {
   name: string;
   /** Minimum profit factor over the lane's last N results. */
   minPf: number;
+  /** Optional small-sample PF margin, recomputed on each completed batch of closes. */
+  autoPfPenalty?: number;
+  autoPfSamples?: number;
+  autoPfRecalcSamples?: number;
   /** Maximum drawdown over the last N results, as a fraction of one position notional. */
   maxDrawdown: number;
   /** Minimum results inside the window before a lane may be valid. */
@@ -87,10 +93,6 @@ export type StageGate = {
   variants?: readonly Variant[];
   /** Re-evaluate the exact parent strategy from a fresh set. */
   carryVariant?: boolean;
-  /** Seed the final unmanaged copy once with its identical parent's closed results. */
-  carryClosedEvidence?: boolean;
-  /** Feed existing children shadow entries during a qualification or pause gap. */
-  propagateShadow?: boolean;
   lastWindows?: readonly LastWindow[];
 };
 
@@ -129,30 +131,30 @@ export const MAIN_VARIANTS: readonly Variant[] = [
   variant("breakeven", TIGHT_TRAIL),
   variant("dynamic", TIGHT_TRAIL),
 ];
-const PAUSES: (DirectionalPause | undefined)[] = [
-  undefined,
-  symmetricPause(0, 3),
-  symmetricPause(0, 8),
-  symmetricPause(2, 8),
-  { long: { win: 0, loss: 3 }, short: { win: 0, loss: 8 } },
-  { long: { win: 0, loss: 8 }, short: { win: 0, loss: 3 } },
-  { long: { win: 0, loss: 2 }, short: { win: 1, loss: 5 } },
-  { long: { win: 1, loss: 5 }, short: { win: 0, loss: 2 } },
-];
-export const REAL_VARIANTS: readonly Variant[] = [1, 2].flatMap((holdMul) =>
-  [false, true].flatMap((throttle) =>
-    PAUSES.map((pause) => variant("fixed", FIXED_TRAIL, holdMul, throttle, pause)),
-  ),
-);
+/** Hold, pause and loss-throttle alternatives each get their own evidence lane without multiplying every combination. */
+export function realVariantsForGrid(holdMultipliers:readonly number[]=[.5,1,2],pauseBars:readonly number[]=[2,6]):Variant[] {
+  const holds=[...new Set([1,...holdMultipliers].filter(value=>Number.isFinite(value)&&value>0).map(value=>Math.round(value*100)/100))];
+  const variants=holds.map(holdMul=>variant("fixed",FIXED_TRAIL,holdMul));
+  for(const axis of ["long.win","long.loss","short.win","short.loss"] as const) for(const value of new Set(pauseBars)) {
+    if(!Number.isFinite(value)||value<=0) continue;
+    const pause=symmetricPause(0,0);
+    if(axis.startsWith("long.")) pause.long[axis.slice(5) as "win"|"loss"]=value;
+    else pause.short[axis.slice(6) as "win"|"loss"]=value;
+    variants.push(variant("fixed",FIXED_TRAIL,1,false,pause));
+  }
+  variants.push(variant("fixed",FIXED_TRAIL,1,true));
+  return variants;
+}
+export const REAL_VARIANTS: readonly Variant[] = realVariantsForGrid();
 
 export const DEFAULT_STAGES: readonly StageGate[] = [
-  { name: "Base", minPf: 1.2, maxDrawdown: 0.04, minSamples: 8, minZ: 2 },
+  { name: "Base", minPf: 1.05, maxDrawdown: 0.04, minSamples: 8, minZ: 2 },
   /** Main evaluates the short last-N range (10). */
-  { name: "Main", minPf: 1.2, maxDrawdown: 0.04, minSamples: 8, window: 10, minZ: 2, variants: MAIN_VARIANTS },
-  { name: "Real", minPf: 1.3, maxDrawdown: 0.03, minSamples: 8, minZ: 2, variants: REAL_VARIANTS },
+  { name: "Main", minPf: 1.05, maxDrawdown: 0.04, minSamples: 8, window: 10, minZ: 2, variants: MAIN_VARIANTS },
+  { name: "Real", minPf: 1.1, maxDrawdown: 0.03, minSamples: 8, window: LASTN.exec, minZ: 2, variants: REAL_VARIANTS },
 ];
 export const DEFAULT_EXEC_STAGE: StageGate = {
-  name:"Exec", minPf:1.3, maxDrawdown:.03, minSamples:12, minZ:2, carryVariant:true,
+  name:"Exec", minPf:1.1, maxDrawdown:.03, minSamples:12, window:LASTN.exec, minZ:2, carryVariant:true,
 };
 
 export type StageOpts = {
@@ -166,11 +168,11 @@ export type StageOpts = {
   stages?: readonly StageGate[];
   maxHoldBars?: number;
   topLanes?: number;
-  /** Bracket families for Base: ATR-scaled ("atr") and fixed-percent Micro/Minimal/Short/Low-Range/Tick/Scalp ("micro"). */
+  /** Bracket families for Base: ATR-scaled ("atr", opt-in) and fixed-percent Micro/Low-Range ("micro", default). */
   ranges?: readonly ("atr" | "micro")[];
   /**
    * How a new set starts. "fresh" (default): from new, with the parent's active-valid open positions and
-   * later active entries only. "evals": seeded with the parent's last-N evals.
+   * later active entries only. "evals": seeded only with entries opened while the parent was valid.
    */
   seed?: "fresh" | "evals";
   /** Replace the Base bracket grid entirely (ranges is then ignored). */
@@ -242,8 +244,9 @@ export function selectStageEntries<T extends PortfolioEntry>(
   return result;
 }
 
-type StageAuditClose = {
-  symbol: string; stage: number; lane: string; t: number; pnl: number; reason: string;
+export type StageAuditClose = {
+  symbol: string; stage: number; lane: string; indication: Indication; range: string; bracket: string;
+  direction: string; t: number; pnl: number; reason: string;
 };
 
 type Bracket = { side: Side; price: number; tpDist: number; slDist: number; hold: number; key: string };
@@ -292,7 +295,7 @@ type Lane = {
   pauseShort: number;
   lifeGp: number;
   lifeGl: number;
-  /** The lane's last-N entries (the evals behind its validation); they seed the next stage's set. */
+  /** Recent entries opened while the lane was valid; only these may seed the next stage. */
   recent: { b: Bracket; i: number }[];
 };
 
@@ -310,8 +313,9 @@ type StageAcc = {
   entries: number;
   closes: Map<number,Agg>;
   scoreSum: number;
-  variants: Map<string, Agg & { lanes: number; valid: number; axisEntries: number; blockAdds: number }>;
+  variants: Map<string, Agg & { lanes: number; valid: number; axisEntries: number; blockAdds: number; minSamples: number }>;
   brackets: Map<string, BracketSummary>;
+  indications: Map<string, BracketSummary>;
   lastWindows: Map<string, BracketSummary>;
   qualification: { prehistory: GateCounts; evaluation: GateCounts };
 };
@@ -336,7 +340,8 @@ export type StageSummary = {
   net: number;
   pf: number;
   drawdown: number;
-  variants: Record<string, Rollup & { lanes: number; validAtEnd: number; axisEntries: number; blockAdds: number }>;
+  variants: Record<string, Rollup & { lanes: number; validAtEnd: number; axisEntries: number; blockAdds: number; minSamples: number }>;
+  indications: Record<string, Pick<BracketSummary, "lanes" | "everValid" | "validAtEnd" | "entriesReceived" | "closedSamples" | "costRejected"> & { active: Rollup }>;
   brackets: Record<string, Pick<BracketSummary, "lanes" | "everValid" | "validAtEnd" | "entriesReceived" | "closedSamples" | "costRejected"> & { active: Rollup }>;
   lastWindows: StageSummary["brackets"];
   top: { lane: string; pf: number; net: number; drawdown: number; closes: number }[];
@@ -354,8 +359,8 @@ export type StageReport = {
   bookBySymbol: Record<string, { trades: number; net: number }>;
   /** The book split by Base indication, bracket, direction and the variant chosen at each later stage. */
   bookBreakdown: Record<string, Record<string, Rollup>>;
-  execution: { window: number; inheritedLanes: number; inheritedCloses: number; shadowEntries: number; insufficient: number; belowPf: number; passed: number; selected: number; portfolioRejected: number };
-  gates: (Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "window"> & { recent: number; inherit: number; minZ: number })[];
+  execution: { window: number; insufficient: number; belowPf: number; passed: number; selected: number; portfolioRejected: number };
+  gates: (Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "window" | "autoPfPenalty" | "autoPfSamples" | "autoPfRecalcSamples"> & { recent: number; inherit: number; minZ: number })[];
   ms: number;
 };
 
@@ -418,7 +423,15 @@ function pushResult(lane: Lane, pnl: number) {
 
 const PF_CAP = 3;
 
-type GateRules = Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples"> & { window: number } & { recent: number; inherit: number; minZ: number };
+export function stagedPfFloor(baseFloor:number,samples:number,policy:{penalty?:number;priorSamples?:number;recalcEvery?:number}={}) {
+  const penalty=policy.penalty??0;
+  const priorSamples=Math.max(1,policy.priorSamples??1);
+  const recalcEvery=Math.max(1,policy.recalcEvery??1);
+  const support=Math.max(priorSamples,Math.floor(Math.max(0,samples)/recalcEvery)*recalcEvery);
+  return baseFloor+penalty*Math.sqrt(priorSamples/support);
+}
+
+type GateRules = Pick<StageGate, "name" | "minPf" | "maxDrawdown" | "minSamples" | "autoPfPenalty" | "autoPfSamples" | "autoPfRecalcSamples"> & { window: number } & { recent: number; inherit: number; minZ: number };
 
 /**
  * Re-evaluates a lane after each close (O(N); closes are rare compared with bars). A lane is valid only when
@@ -428,7 +441,8 @@ type GateRules = Pick<StageGate, "minPf" | "maxDrawdown" | "minSamples"> & { win
 function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number): GateOutcome {
   const { ring } = lane;
   const len = Math.min(lane.len, g.window);
-  if (len < g.minSamples) {
+  const minSamples=Math.max(g.minSamples,g.name==="Real"?(lane.variant.minSamples??1):1);
+  if (len < minSamples) {
     lane.pf = 0;
     lane.net = 0;
     lane.dd = 0;
@@ -451,12 +465,14 @@ function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number): Gat
   lane.pf = pf;
   lane.net = net;
   lane.dd = dd / unit;
-  const floor = Math.max(bracketFloor, g.inherit > 0 && lane.parent ? Math.min(PF_CAP, lane.parent.pf) * g.inherit : 0);
+  const sampleFloor=stagedPfFloor(bracketFloor,len,{penalty:g.autoPfPenalty,priorSamples:g.autoPfSamples,recalcEvery:g.autoPfRecalcSamples});
+  const floor = Math.max(sampleFloor, g.inherit > 0 && lane.parent ? Math.min(PF_CAP, lane.parent.pf) * g.inherit : 0);
   const lifePf = lane.lifeGl < 1e-12 ? (lane.lifeGp > 1e-12 ? 4 : 0) : lane.lifeGp / lane.lifeGl;
+  const lifeFloor=stagedPfFloor(bracketFloor,lane.closes,{penalty:g.autoPfPenalty,priorSamples:g.autoPfSamples,recalcEvery:g.autoPfRecalcSamples});
   const recentOk = rgp - rgl > 0 && (rgl < 1e-12 || rgp / rgl >= 1);
   if (!(net > 0)) return "net";
   if (!(pf >= floor)) return "windowPf";
-  if (!(lifePf >= bracketFloor)) return "lifetimePf";
+  if (!(lifePf >= lifeFloor)) return "lifetimePf";
   if (!(lane.dd <= g.maxDrawdown)) return "drawdown";
   if (!recentOk) return "recentNet";
   if (g.minZ > 0) {
@@ -480,14 +496,10 @@ function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number): Gat
   return (sign==="positive" ? average>1e-12 : average< -1e-12) ? "qualified" : "lastSign";
 }
 
-/** Fixed-percent brackets with minute holds; the Micro, Minimal, Short and Low-Range sets match the trend/breakout study. */
+/** Fixed-percent brackets with minute holds. Sub-cost Tick/Scalp targets are excluded from the defaults. */
 export const MICRO_RANGES = [
-  { range: "Tick", tpPct: 0.0015, slPct: 0.002, holdMin: 8 },
-  { range: "Scalp", tpPct: 0.002, slPct: 0.0015, holdMin: 10 },
-  { range: "Micro", tpPct: 0.003, slPct: 0.003, holdMin: 15 },
+  { range: "Micro", tpPct: 0.0036, slPct: 0.0036, holdMin: 2 },
   { range: "Low-Range", tpPct: 0.004, slPct: 0.004, holdMin: 24 },
-  { range: "Minimal", tpPct: 0.006, slPct: 0.004, holdMin: 30 },
-  { range: "Short", tpPct: 0.012, slPct: 0.009, holdMin: 60 },
 ] as const;
 
 export type AtrBracket = { range: string; tpAtr: number; slOfTp: number };
@@ -496,8 +508,6 @@ export type BaseBracket = AtrBracket | PctBracket;
 export type PercentBracketGrid = { tp: readonly number[]; sl: readonly number[] };
 export const DEFAULT_PERCENT_GRID: PercentBracketGrid = { tp: [1, 1.25], sl: [0.8, 1] };
 export const FAST_RANGES: readonly PctBracket[] = [
-  {range:"Sprint 20bp",tpPct:.0020,slPct:.0020,holdMin:3},
-  {range:"Sprint 30bp",tpPct:.0030,slPct:.0030,holdMin:3},
   {range:"Sprint 36bp",tpPct:.0036,slPct:.0036,holdMin:2},
   {range:"Sprint 38bp",tpPct:.0038,slPct:.0038,holdMin:2},
   {range:"Sprint 42bp",tpPct:.0042,slPct:.0042,holdMin:3},
@@ -531,7 +541,7 @@ function bracketConfigs(brackets: readonly BaseBracket[], grid?: PercentBracketG
 export function stageBaseConfigs(
   interval: CandleInterval,
   indications: readonly Indication[] = INDICATIONS,
-  ranges: readonly ("atr" | "micro")[] = ["atr", "micro"],
+  ranges: readonly ("atr" | "micro")[] = ["micro"],
   custom?: readonly BaseBracket[],
   percentGrid?: PercentBracketGrid,
   fastBrackets = false,
@@ -583,7 +593,16 @@ export function runStages(
   books: readonly { symbol: string; bars: Bar[] }[],
   opts: StageOpts = {},
 ): StageReport {
-  const session = createStagedSession(opts);
+  const interval=opts.interval??"15m";
+  const step=CANDLE_INTERVALS[interval];
+  const hours=opts.hours??24;
+  const requestedPreLength=((opts.preHours??DEFAULT_PREHISTORY_HOURS)*HOUR_MS)/step;
+  const liveLength=(hours*HOUR_MS)/step;
+  const available=books.map(book=>book.bars.length-REPLAY_WARMUP_BARS-liveLength)
+    .filter(length=>length>=1);
+  const maxPreLength=available.length?Math.min(...available):1;
+  const preLength=opts.preHours===undefined?Math.max(1,Math.min(requestedPreLength,maxPreLength)):requestedPreLength;
+  const session=createStagedSession({...opts,interval,hours,preHours:preLength*step/HOUR_MS});
   for (const { symbol, bars } of books) {
     if (bars.length < session.requiredBars) continue;
     session.replayMarket(symbol,bars.slice(-session.requiredBars));
@@ -608,10 +627,13 @@ export function createStagedSession(opts: StageOpts = {}) {
   stages.forEach((s, k) => {
     if (k > 0 && !s.carryVariant && !s.variants?.length) throw new Error(`Stage ${s.name} needs variants.`);
     if (s.carryVariant && (k===0 || s.variants!==undefined)) throw new Error(`Stage ${s.name} needs one parent-variant policy.`);
-    if (s.carryClosedEvidence && (!s.carryVariant || k!==stages.length-1))
-      throw new Error("Closed evidence can only carry into the final stage with the same parent variant.");
     if (!(s.minPf > 1)) throw new Error(`Stage ${s.name} needs a minimum PF above 1.`);
     if (!(s.minSamples >= 1)) throw new Error(`Stage ${s.name} needs at least one sample.`);
+    const window = Math.max(1, s.name === "Real" || s.name === "Exec"
+      ? Math.min(LASTN.exec, s.window ?? LASTN.eval) : s.window ?? LASTN.eval);
+    if ((s.name === "Real" || s.name === "Exec") &&
+        (s.minSamples > window || s.variants?.some(variant => (variant.minSamples ?? 1) > window)))
+      throw new Error(`Stage ${s.name} minimum samples cannot exceed its ${window}-result evaluation window.`);
   });
   const windowsByStage=stages.map(stage=>{
     const windows=stage.lastWindows ?? opts.lastWindows ?? DEFAULT_LAST_WINDOWS.slice(0,1);
@@ -628,7 +650,10 @@ export function createStagedSession(opts: StageOpts = {}) {
   if (!Number.isSafeInteger(batchBrackets) || batchBrackets<1)
     throw new Error("Bracket batch size must be a positive integer.");
   const gates = stages.map((s) => ({
-    minPf: s.minPf, maxDrawdown: s.maxDrawdown, minSamples: s.minSamples, window: Math.max(1, s.window ?? LASTN.eval),
+    name:s.name,minPf: s.minPf, maxDrawdown: s.maxDrawdown, minSamples: s.minSamples,
+    autoPfPenalty:s.autoPfPenalty,autoPfSamples:s.autoPfSamples,autoPfRecalcSamples:s.autoPfRecalcSamples,
+    window: Math.max(1, s.name === "Real" || s.name === "Exec"
+      ? Math.min(LASTN.exec, s.window ?? LASTN.eval) : s.window ?? LASTN.eval),
     recent: Math.max(1, Math.min(s.recent ?? LASTN.disable, s.window ?? LASTN.eval)), inherit: s.inherit ?? 0, minZ: s.minZ ?? 0,
   }));
   const notional = positionNotional(opts.equity ?? 10_000) * (opts.volumeFactor ?? 1);
@@ -650,21 +675,22 @@ export function createStagedSession(opts: StageOpts = {}) {
     throw new Error("Stage portfolio capacity must be a positive integer.");
   const baseVariant: Variant = opts.basePause ? { ...BASE_VARIANT, pause: opts.basePause } : BASE_VARIANT;
   const acc: StageAcc[] = stages.map(() => ({ lanes: 0, everValid: 0, validEnd: 0, entries: 0, closes: new Map(), scoreSum: 0,
-    variants: new Map(), brackets: new Map(),lastWindows:new Map(),
+    variants: new Map(), brackets: new Map(), indications:new Map(),lastWindows:new Map(),
     qualification: { prehistory: newGateCounts(), evaluation: newGateCounts() } }));
   type BookRow = Close & { symbol:string; tags:Tags; path:{stage:number;variant:string;window:string}[];
     t:number;reason:string;intent:StageEntryIntent;score:number };
   const bookRows = new Map<string,BookRow>();
   const preferEntry = (pf:number,score:number,label:string,priorPf:number,priorScore:number,priorLabel:string) =>
     pf>priorPf || (pf===priorPf && (score>priorScore || (score===priorScore && label<priorLabel)));
-  const execution = { window: LASTN.exec, inheritedLanes: 0, inheritedCloses: 0, shadowEntries: 0, insufficient: 0, belowPf: 0, passed: 0, selected: 0, portfolioRejected: 0 };
+  const execution = { window: LASTN.exec, insufficient: 0, belowPf: 0, passed: 0, selected: 0, portfolioRejected: 0 };
   const tops = stages.map(() => [] as StageSummary["top"]);
   const topLanes = opts.topLanes ?? 5;
   const symbols: string[] = [];
   const need = REPLAY_WARMUP_BARS + preLen + liveLen;
-  const variantAgg = (stage: number, key: string) => {
-    let row = acc[stage]!.variants.get(key);
-    if (!row) acc[stage]!.variants.set(key, (row = { ...newAgg(), lanes: 0, valid: 0, axisEntries:0, blockAdds:0 }));
+  const variantAgg = (stage: number, variant:Variant) => {
+    let row = acc[stage]!.variants.get(variant.key);
+    if (!row) acc[stage]!.variants.set(variant.key, (row = { ...newAgg(), lanes: 0, valid: 0, axisEntries:0, blockAdds:0,
+      minSamples:Math.max(gates[stage]!.minSamples,variant.minSamples??1) }));
     return row;
   };
   const scopedAgg = (groups:Map<string,BracketSummary>, key:string) => {
@@ -695,12 +721,7 @@ export function createStagedSession(opts: StageOpts = {}) {
     };
 
     const open = (lane: Lane, b: Bracket, t: number, seeded = false, eligiblePath = true) => {
-      const propagateShadow = !seeded && stages[lane.stage]!.propagateShadow;
-      if (t < (b.side > 0 ? lane.pauseLong : lane.pauseShort)) {
-        if (propagateShadow && lane.children)
-          for (const child of lane.children) open(child, b, t, false, false);
-        return;
-      }
+      if (t < (b.side > 0 ? lane.pauseLong : lane.pauseShort)) return;
       const v = lane.variant;
       const planned = v.throttle
         ? notional * sizeAfterLosses(
@@ -731,10 +752,9 @@ export function createStagedSession(opts: StageOpts = {}) {
         blockStepRatio:block ? (block.mode==="shared" ? block.ratio/block.count : block.ratio) : 0,
         blockTargetShare:block?.targetShare ?? 0,dcaSteps:dca?.count ?? 0,dcaFilled:0,dcaRatio:dca?.ratio ?? 0,dcaStopShare:dca?.stopShare ?? 0,
       } : undefined;
-      if (axis && t>=liveFrom && opts.retainReport!==false) variantAgg(lane.stage,v.key).axisEntries++;
+      if (axis && t>=liveFrom && opts.retainReport!==false) variantAgg(lane.stage,v).axisEntries++;
       lane.entriesIn++;
-      if (!seeded && lane.stage === last && !eligiblePath && t >= liveFrom) execution.shadowEntries++;
-      if (seed === "evals" && lane.stage < last) {
+      if (seed === "evals" && active && lane.stage < last) {
         if (lane.recent.length >= gates[lane.stage]!.window) lane.recent.shift();
         lane.recent.push({ b, i: t });
       }
@@ -762,8 +782,8 @@ export function createStagedSession(opts: StageOpts = {}) {
         }
       }
       touch(lane);
-      if ((active || propagateShadow) && lane.children)
-        for (const child of lane.children) open(child, b, t, false, active);
+      if (active && lane.children)
+        for (const child of lane.children) open(child, b, t);
     };
 
     // Stage 0 lanes grouped by indication so a bar only visits lanes with a live signal.
@@ -824,27 +844,6 @@ export function createStagedSession(opts: StageOpts = {}) {
       lane.children = kids;
       acc[lane.stage + 1]!.lanes += kids.length;
       for (const kid of kids) laneStats[lane.stage + 1]!.push(kid);
-      if (next.carryClosedEvidence && !lane.variant.management) {
-        // The parent just closed a leg. Snapshot only closed evidence and start the child with no open positions.
-        // A subsequent opening may qualify. The new lane never emits an entry on these historical closes.
-        for (const kid of kids) {
-          const count = Math.min(lane.len, kid.ring.length);
-          for (let i=0; i<count; i++)
-            kid.ring[i] = lane.ring[(lane.head - count + i + lane.ring.length) % lane.ring.length]!;
-          kid.len = count;
-          kid.head = count % kid.ring.length;
-          kid.lifeGp = lane.lifeGp;
-          kid.lifeGl = lane.lifeGl;
-          kid.pauseLong = lane.pauseLong;
-          kid.pauseShort = lane.pauseShort;
-          kid.valid = gate(kid, gates[kid.stage]!, notional, bracketFloor(kid)) === "qualified";
-          kid.everValid = kid.valid;
-          if (kid.everValid) acc[kid.stage]!.everValid++;
-          execution.inheritedLanes++;
-          execution.inheritedCloses += count;
-        }
-        return;
-      }
       // Fresh set: no prior evals. It takes the lane's open positions that were opened while the lane was
       // valid (fast-forwarded to now), then every later active entry, and evaluates from new.
       // seed "evals" instead starts the set from the lane's last-N evals.
@@ -882,11 +881,13 @@ export function createStagedSession(opts: StageOpts = {}) {
       }
       opts.trace?.({ lane: lane.label, stage: lane.stage, key: leg.key, active: leg.active, pnl, bar: t, valid: lane.valid });
       if (leg.active && t >= liveFrom) {
-        opts.auditClose?.({ symbol, stage: lane.stage, lane: lane.label, t: slice[t]!.t, pnl, reason });
+        opts.auditClose?.({ symbol, stage: lane.stage, lane: lane.label, indication: lane.tags.indication,
+          range: lane.tags.range, bracket: lane.tags.bracket, direction: lane.tags.direction,
+          t: slice[t]!.t, pnl, reason });
         if (opts.retainReport !== false) {
           add(eventAt(acc[lane.stage]!.closes,slice[t]!.t),pnl);
           acc[lane.stage]!.scoreSum += Math.min(leg.score, PF_CAP);
-          add(variantAgg(lane.stage, lane.variant.key), pnl);
+          add(variantAgg(lane.stage, lane.variant), pnl);
           add(scopedAgg(acc[lane.stage]!.brackets,lane.tags.bracket).active,pnl);
           add(scopedAgg(acc[lane.stage]!.lastWindows,lastWindowKey(lane.lastWindow)).active,pnl);
         }
@@ -903,7 +904,8 @@ export function createStagedSession(opts: StageOpts = {}) {
             if (!prior || preferEntry(intent.pf,leg.score,lane.label,prior.intent.pf,prior.score,prior.intent.lane))
               bookRows.set(key,{bar:slice[t]!.t,pnl,symbol,tags:lane.tags,path,t:slice[t]!.t,reason,intent,score:leg.score});
           }
-          else opts.auditBook?.({ symbol, lane: lane.label, t: slice[t]!.t, pnl, reason });
+          else opts.auditBook?.({ symbol, lane: lane.label, indication:lane.tags.indication, range:lane.tags.range,
+            bracket:lane.tags.bracket, direction:lane.tags.direction, t:slice[t]!.t, pnl, reason });
           execution.selected++;
         }
       }
@@ -917,7 +919,7 @@ export function createStagedSession(opts: StageOpts = {}) {
         const leg = legs[k]!;
         if (leg.plan && t>leg.i && !settleAll) {
           const add=adjustPosition(leg,bar.o,cost,true,true);
-          if (add==="block" && leg.active && t>=liveFrom && opts.retainReport!==false) variantAgg(lane.stage,v.key).blockAdds++;
+          if (add==="block" && leg.active && t>=liveFrom && opts.retainReport!==false) variantAgg(lane.stage,v).blockAdds++;
         }
         const hit = exitOnBar(leg.side, leg.tp, leg.sl, bar, ++leg.hold, leg.maxHold);
         if (hit || settleAll) {
@@ -1074,11 +1076,13 @@ export function createStagedSession(opts: StageOpts = {}) {
   function retainSummary(laneStats: Lane[][]) {
     for (let s = 0; s < stages.length; s++) {
       for (const lane of laneStats[s]!) {
-        const row = variantAgg(s, lane.variant.key);
+        const row = variantAgg(s, lane.variant);
         row.lanes++;
         if (lane.valid) { acc[s]!.validEnd++; row.valid++; }
         acc[s]!.entries += lane.entriesIn;
-        for(const row of [scopedAgg(acc[s]!.brackets,lane.tags.bracket),scopedAgg(acc[s]!.lastWindows,lastWindowKey(lane.lastWindow))]) {
+      for(const row of [scopedAgg(acc[s]!.brackets,lane.tags.bracket),
+        scopedAgg(acc[s]!.indications,`${lane.tags.indication}|${lane.tags.range}`),
+        scopedAgg(acc[s]!.lastWindows,lastWindowKey(lane.lastWindow))]) {
           row.lanes++;
           row.everValid += Number(lane.everValid);
           row.validAtEnd += Number(lane.valid);
@@ -1139,7 +1143,8 @@ export function createStagedSession(opts: StageOpts = {}) {
         pf: r.pf,
         drawdown: r.drawdown,
         variants: Object.fromEntries([...acc[k]!.variants].map(([key, a]) => [key, { ...rollup(a), lanes: a.lanes, validAtEnd: a.valid,
-          axisEntries:a.axisEntries,blockAdds:a.blockAdds }])),
+          axisEntries:a.axisEntries,blockAdds:a.blockAdds,minSamples:a.minSamples }])),
+        indications:Object.fromEntries([...acc[k]!.indications].map(([key,row])=>[key,{...row,active:rollup(row.active)}])),
         brackets: Object.fromEntries(configuredBrackets.map(({ id }) => {
           const row = scopedAgg(acc[k]!.brackets,id);
           return [id, { ...row, active: rollup(row.active) }];
@@ -1165,7 +1170,8 @@ export function createStagedSession(opts: StageOpts = {}) {
       add(a, pnl);
     };
     for (const r of executedRows) {
-      opts.auditBook?.({ symbol: r.symbol, lane: r.intent.lane, t: r.t, pnl: r.pnl, reason: r.reason });
+      opts.auditBook?.({ symbol: r.symbol, lane: r.intent.lane, indication:r.tags.indication,range:r.tags.range,
+        bracket:r.tags.bracket,direction:r.tags.direction,t: r.t, pnl: r.pnl, reason: r.reason });
       const row = (bookBySymbol[r.symbol] ??= { trades: 0, net: 0 });
       row.trades++;
       row.net += r.pnl;
@@ -1184,7 +1190,7 @@ export function createStagedSession(opts: StageOpts = {}) {
       bookBySymbol,
       execution,
       bookBreakdown: Object.fromEntries(Object.entries(groups).map(([d, m]) => [d, Object.fromEntries([...m].map(([k, a]) => [k, rollup(a)]))])),
-      gates: stages.map((s, k) => ({ name: s.name, ...gates[k]! })),
+      gates: stages.map((s, k) => ({ ...gates[k]!, name: s.name })),
       ms: performance.now() - began,
     };
   }

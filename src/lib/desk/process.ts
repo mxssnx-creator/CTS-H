@@ -2,6 +2,7 @@ import { finalExecutionGate, lastExecutionPf } from "./execution-gate.ts";
 import { directionFor, observeMinute, signalProfile } from "../../../shared/cts-trend-breakout/signals.mjs";
 import {
   DEFAULT_FLOORS,
+  DEFAULT_PREHISTORY_HOURS,
   INDICATIONS,
   LEGACY_INDICATIONS,
   NEW_INDICATIONS,
@@ -169,6 +170,16 @@ export type Series = {
   mid: number[];
   sd: number[];
   vol: number[];
+  adx14: number[];
+  plusDi14: number[];
+  minusDi14: number[];
+  psarSide: number[];
+  stochasticK: number[];
+  stochasticD: number[];
+  cci20: number[];
+  obv: number[];
+  obvEma20: number[];
+  vwap60: number[];
 };
 
 const PF_NO_LOSS_NEAR = 3.999;
@@ -332,8 +343,143 @@ function bbSeries(bars: Bar[], n = 20): { mid: number[]; sd: number[] } {
   return { mid, sd };
 }
 
+function wilderValues(values: number[], period: number, start = 0): number[] {
+  const out = new Array<number>(values.length).fill(0);
+  if (values.length - start < period) return out;
+  let value = 0;
+  for (let i = start; i < start + period; i++) value += values[i]!;
+  value /= period;
+  out[start + period - 1] = value;
+  for (let i = start + period; i < values.length; i++) {
+    value = (value * (period - 1) + values[i]!) / period;
+    out[i] = value;
+  }
+  return out;
+}
+
+function directionalSeries(bars: Bar[], period = 14) {
+  const tr = new Array<number>(bars.length).fill(0);
+  const plus = new Array<number>(bars.length).fill(0);
+  const minus = new Array<number>(bars.length).fill(0);
+  for (let i = 1; i < bars.length; i++) {
+    const bar = bars[i]!;
+    const prior = bars[i - 1]!;
+    const up = bar.h - prior.h;
+    const down = prior.l - bar.l;
+    tr[i] = Math.max(bar.h - bar.l, Math.abs(bar.h - prior.c), Math.abs(bar.l - prior.c));
+    plus[i] = up > down && up > 0 ? up : 0;
+    minus[i] = down > up && down > 0 ? down : 0;
+  }
+  const smoothTr = wilderValues(tr, period, 1);
+  const smoothPlus = wilderValues(plus, period, 1);
+  const smoothMinus = wilderValues(minus, period, 1);
+  const plusDi = new Array<number>(bars.length).fill(0);
+  const minusDi = new Array<number>(bars.length).fill(0);
+  const dx = new Array<number>(bars.length).fill(0);
+  for (let i = period; i < bars.length; i++) {
+    const range = smoothTr[i]!;
+    plusDi[i] = range > 0 ? 100 * smoothPlus[i]! / range : 0;
+    minusDi[i] = range > 0 ? 100 * smoothMinus[i]! / range : 0;
+    const sum = plusDi[i]! + minusDi[i]!;
+    dx[i] = sum > 0 ? 100 * Math.abs(plusDi[i]! - minusDi[i]!) / sum : 0;
+  }
+  return { plusDi, minusDi, adx: wilderValues(dx, period, period) };
+}
+
+function psarDirection(bars: Bar[]): number[] {
+  const out = new Array<number>(bars.length).fill(0);
+  if (bars.length < 3) return out;
+  let side: Side = bars[1]!.c >= bars[0]!.c ? 1 : -1;
+  let extreme = side === 1 ? Math.max(bars[0]!.h, bars[1]!.h) : Math.min(bars[0]!.l, bars[1]!.l);
+  let sar = side === 1 ? Math.min(bars[0]!.l, bars[1]!.l) : Math.max(bars[0]!.h, bars[1]!.h);
+  let factor = 0.02;
+  out[1] = side;
+  for (let i = 2; i < bars.length; i++) {
+    const bar = bars[i]!;
+    const prior = bars[i - 1]!;
+    const earlier = bars[i - 2]!;
+    const proposed = sar + factor * (extreme - sar);
+    sar = side === 1
+      ? Math.min(proposed, prior.l, earlier.l)
+      : Math.max(proposed, prior.h, earlier.h);
+    if ((side === 1 && bar.l < sar) || (side === -1 && bar.h > sar)) {
+      side = side === 1 ? -1 : 1;
+      sar = extreme;
+      extreme = side === 1 ? bar.h : bar.l;
+      factor = 0.02;
+    } else {
+      const nextExtreme = side === 1 ? bar.h : bar.l;
+      if (side * (nextExtreme - extreme) > 0) {
+        extreme = nextExtreme;
+        factor = Math.min(0.2, factor + 0.02);
+      }
+    }
+    out[i] = side;
+  }
+  return out;
+}
+
+function oscillatorSeries(bars: Bar[]) {
+  const k = new Array<number>(bars.length).fill(50);
+  const d = new Array<number>(bars.length).fill(50);
+  const cci = new Array<number>(bars.length).fill(0);
+  const obv = new Array<number>(bars.length).fill(0);
+  const vwap = new Array<number>(bars.length).fill(0);
+  let weighted = 0, volume = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const start = Math.max(0, i - 13);
+    let high = -Infinity, low = Infinity;
+    for (let j = start; j <= i; j++) {
+      high = Math.max(high, bars[j]!.h);
+      low = Math.min(low, bars[j]!.l);
+    }
+    k[i] = high > low ? 100 * (bars[i]!.c - low) / (high - low) : 50;
+    if (i >= 2) d[i] = (k[i]! + k[i - 1]! + k[i - 2]!) / 3;
+
+    const cciStart = Math.max(0, i - 19);
+    let typicalTotal = 0;
+    for (let j = cciStart; j <= i; j++) {
+      const sample = bars[j]!;
+      typicalTotal += (sample.h + sample.l + sample.c) / 3;
+    }
+    const sampleCount = i - cciStart + 1;
+    const mean = typicalTotal / sampleCount;
+    let deviationTotal = 0;
+    for (let j = cciStart; j <= i; j++) {
+      const sample = bars[j]!;
+      deviationTotal += Math.abs((sample.h + sample.l + sample.c) / 3 - mean);
+    }
+    const deviation = deviationTotal / sampleCount;
+    const current = (bars[i]!.h + bars[i]!.l + bars[i]!.c) / 3;
+    cci[i] = deviation > 0 ? (current - mean) / (0.015 * deviation) : 0;
+
+    if (i > 0) obv[i] = obv[i - 1]! + Math.sign(bars[i]!.c - bars[i - 1]!.c) * bars[i]!.v;
+    const bar = bars[i]!;
+    weighted += ((bar.h + bar.l + bar.c) / 3) * bar.v;
+    volume += bar.v;
+    if (i >= 60) {
+      const old = bars[i - 60]!;
+      weighted -= ((old.h + old.l + old.c) / 3) * old.v;
+      volume -= old.v;
+    }
+    vwap[i] = volume > 0 ? weighted / volume : bars[i]!.c;
+  }
+  return { stochasticK: k, stochasticD: d, cci20: cci, obv, vwap60: vwap };
+}
+
+function emaValues(values: number[], n: number): number[] {
+  const out = new Array<number>(values.length).fill(0);
+  if (!values.length) return out;
+  const k = 2 / (n + 1);
+  out[0] = values[0]!;
+  for (let i = 1; i < values.length; i++) out[i] = values[i]! * k + out[i - 1]! * (1 - k);
+  return out;
+}
+
 export function buildSeries(bars: Bar[]): Series {
   const { mid, sd } = bbSeries(bars);
+  const directional = directionalSeries(bars);
+  const oscillators = oscillatorSeries(bars);
   return {
     atr: atrSeries(bars),
     ema9: emaSeries(bars, 9),
@@ -343,10 +489,16 @@ export function buildSeries(bars: Bar[]): Series {
     rsi: rsiSeries(bars),
     mid,
     sd,
+    adx14: directional.adx,
+    plusDi14: directional.plusDi,
+    minusDi14: directional.minusDi,
+    psarSide: psarDirection(bars),
+    ...oscillators,
     vol: emaSeries(
       bars.map((b) => ({ ...b, c: b.v })),
       20,
     ),
+    obvEma20: emaValues(oscillators.obv, 20),
   };
 }
 
@@ -365,6 +517,14 @@ const researchProfiles = {
   baseSprintActivity: signalProfile("breakout/10/1/recent-activity")!,
 };
 const researchTraces = new WeakMap<Series, { bars: Bar[]; traces: Record<ResearchIndication, Int8Array> }>();
+const indicationTraces = new WeakMap<Series, { bars: Bar[]; values: Map<Indication, Int8Array> }>();
+const SIGNAL_SOURCE_GROUPS: readonly (readonly Indication[])[] = [
+  ["direction", "ema", "adxTrend", "psarReversal"],
+  ["move", "momentumPullback", "rsiRecovery", "macd"],
+  ["break", "volumeBreak", "squeezeBreak"],
+  ["rsi", "bollinger", "rangeFade", "stochasticReclaim", "cciReversion"],
+  ["active", "obvTrend", "vwapCross"],
+];
 function isResearchIndication(indication: Indication): indication is ResearchIndication {
   return Object.hasOwn(researchProfiles, indication);
 }
@@ -392,6 +552,26 @@ function researchSignal(indication: ResearchIndication, bars: Bar[], series: Ser
 }
 
 export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Side | 0 {
+  if (i < 21 || i >= bars.length) return 0;
+  let cache = indicationTraces.get(s);
+  if (!cache || cache.bars !== bars) {
+    cache = { bars, values: new Map() };
+    indicationTraces.set(s, cache);
+  }
+  let values = cache.values.get(ind);
+  if (!values) {
+    values = new Int8Array(bars.length);
+    values.fill(2);
+    cache.values.set(ind, values);
+  }
+  const cached = values[i]!;
+  if (cached !== 2) return cached as Side | 0;
+  const side = calculateSignalAt(ind, bars, s, i);
+  values[i] = side;
+  return side;
+}
+
+function calculateSignalAt(ind: Indication, bars: Bar[], s: Series, i: number): Side | 0 {
   if (i < 21 || i >= bars.length) return 0;
   if (isResearchIndication(ind)) return researchSignal(ind, bars, s, i);
   const b = bars[i]!;
@@ -435,6 +615,69 @@ export function signalAt(ind: Indication, bars: Bar[], s: Series, i: number): Si
       const current = s.rsi[i]!;
       if (previous < 45 && current >= 45 && s.ema9[i]! > s.ema21[i]!) return 1;
       if (previous > 55 && current <= 55 && s.ema9[i]! < s.ema21[i]!) return -1;
+      return 0;
+    }
+    case "adxTrend": {
+      const current = s.adx14[i] ?? 0;
+      const previous = s.adx14[i - 1] ?? 0;
+      const side = (s.plusDi14[i] ?? 0) > (s.minusDi14[i] ?? 0) ? 1
+        : (s.minusDi14[i] ?? 0) > (s.plusDi14[i] ?? 0) ? -1 : 0;
+      const priorSide = (s.plusDi14[i - 1] ?? 0) > (s.minusDi14[i - 1] ?? 0) ? 1
+        : (s.minusDi14[i - 1] ?? 0) > (s.plusDi14[i - 1] ?? 0) ? -1 : 0;
+      return current >= 22 && side !== 0 && (previous < 20 || side !== priorSide) ? side : 0;
+    }
+    case "psarReversal": {
+      const side = (s.psarSide[i] ?? 0) as Side | 0;
+      return side !== 0 && side !== s.psarSide[i - 1] ? side : 0;
+    }
+    case "stochasticReclaim": {
+      const currentK = s.stochasticK[i] ?? 50;
+      const previousK = s.stochasticK[i - 1] ?? 50;
+      const currentD = s.stochasticD[i] ?? 50;
+      const previousD = s.stochasticD[i - 1] ?? 50;
+      if (previousK <= previousD && currentK > currentD && Math.min(previousK, currentK) <= 20) return 1;
+      if (previousK >= previousD && currentK < currentD && Math.max(previousK, currentK) >= 80) return -1;
+      return 0;
+    }
+    case "obvTrend": {
+      const previous = (s.obv[i - 1] ?? 0) - (s.obvEma20[i - 1] ?? 0);
+      const current = (s.obv[i] ?? 0) - (s.obvEma20[i] ?? 0);
+      const aligned = bars[i]!.c - bars[Math.max(0, i - 3)]!.c;
+      if (previous <= 0 && current > 0 && aligned > 0) return 1;
+      if (previous >= 0 && current < 0 && aligned < 0) return -1;
+      return 0;
+    }
+    case "cciReversion": {
+      const previous = s.cci20[i - 1] ?? 0;
+      const current = s.cci20[i] ?? 0;
+      if (previous < -100 && current >= -100) return 1;
+      if (previous > 100 && current <= 100) return -1;
+      return 0;
+    }
+    case "vwapCross": {
+      const priorClose = bars[i - 1]!.c;
+      const priorVwap = s.vwap60[i - 1] ?? priorClose;
+      const currentVwap = s.vwap60[i] ?? b.c;
+      const averageVolume = s.vol[i] ?? 0;
+      if (priorClose <= priorVwap && b.c > currentVwap && impulse > 0.1 && b.v >= averageVolume * 0.75) return 1;
+      if (priorClose >= priorVwap && b.c < currentVwap && impulse < -0.1 && b.v >= averageVolume * 0.75) return -1;
+      return 0;
+    }
+    case "signals": {
+      const familyVotes = (index: number) => {
+        let long = 0, short = 0;
+        for (const group of SIGNAL_SOURCE_GROUPS) {
+          const votes = group.map((source) => signalAt(source, bars, s, index)).filter((side) => side !== 0);
+          if (votes.includes(1) && votes.includes(-1)) continue;
+          if (votes.includes(1)) long++;
+          if (votes.includes(-1)) short++;
+        }
+        return { long, short };
+      };
+      const current = familyVotes(i);
+      const prior = familyVotes(i - 1);
+      if (current.long >= 2 && current.short === 0 && prior.long < 2) return 1;
+      if (current.short >= 2 && current.long === 0 && prior.short < 2) return -1;
       return 0;
     }
     case "pullback": {
@@ -578,6 +821,20 @@ export function indicationBoard(bars: Bar[]): IndicationRow[] {
                           ? `Volume ${b.v.toFixed(2)} · range and volatility filter`
                           : name === "momentumPullback" || name === "rsiRecovery"
                             ? `RSI ${series.rsi[i]!.toFixed(1)} · EMA trend`
+                          : name === "adxTrend"
+                            ? `ADX ${series.adx14[i]!.toFixed(1)} · +DI ${series.plusDi14[i]!.toFixed(1)} / −DI ${series.minusDi14[i]!.toFixed(1)}`
+                            : name === "psarReversal"
+                              ? `PSAR direction ${series.psarSide[i]}`
+                              : name === "stochasticReclaim"
+                                ? `%K ${series.stochasticK[i]!.toFixed(1)} · %D ${series.stochasticD[i]!.toFixed(1)}`
+                                : name === "obvTrend"
+                                  ? `OBV ${series.obv[i]!.toFixed(0)} vs EMA ${series.obvEma20[i]!.toFixed(0)}`
+                                  : name === "cciReversion"
+                                    ? `CCI ${series.cci20[i]!.toFixed(1)}`
+                                    : name === "vwapCross"
+                                      ? `close vs rolling VWAP ${(b.c / (series.vwap60[i] || b.c) - 1) * 100}%`
+                                      : name === "signals"
+                                        ? "two or more aligned source families"
                         : `vol ${b.v.toFixed(2)} vs ema ${series.vol[i]!.toFixed(2)}`;
     return { name, side, detail };
   });
@@ -1776,22 +2033,37 @@ export function simulateSessions(
   opts?: ReplayOpts,
 ): SessionReport {
   const hours = opts?.hours ?? 24;
-  const preHours = opts?.preHours ?? hours;
   const interval = opts?.interval ?? "1h";
   const step = CANDLE_INTERVALS[interval];
-  const preLength = (preHours * REPLAY_HOUR) / step;
+  const requestedPreHours = opts?.preHours ?? (opts?.strategies?.prehistoryDays ?? DEFAULT_PREHISTORY_HOURS / 24) * 24;
+  const requestedPreLength = (requestedPreHours * REPLAY_HOUR) / step;
   const replayLength = (hours * REPLAY_HOUR) / step;
   if (
-    !Number.isInteger(preLength) ||
+    !Number.isInteger(requestedPreLength) ||
     !Number.isInteger(replayLength) ||
-    preLength < 1 ||
+    requestedPreLength < 1 ||
     replayLength < 1 ||
-    preHours > MAX_PREHISTORY_HOURS ||
+    requestedPreHours > MAX_PREHISTORY_HOURS ||
     hours > 336
   )
     throw new Error(
       `Replay windows must align with the candle interval, with at most ${MAX_PREHISTORY_HOURS} prehistory hours and 336 evaluation hours.`,
     );
+  const latest = Math.max(0, ...books.map((b) => lastClosedBar(b.bars)?.t ?? 0));
+  const end = opts?.end ?? latest + step;
+  const availablePreLengths=books.map(book=>{
+    const bars=closedBars(saneBars(book.bars)).filter(bar=>bar.t<end);
+    let expected=end-step,count=0;
+    for(let i=bars.length-1;i>=0&&bars[i]!.t===expected;i--,expected-=step) count++;
+    return count;
+  }).filter(count=>count>=WARMUP+replayLength+1);
+  const availablePreLength=availablePreLengths.length
+    ? Math.min(...availablePreLengths)-WARMUP-replayLength
+    : 1;
+  const preLength=opts?.preHours===undefined
+    ? Math.max(1,Math.min(requestedPreLength,availablePreLength))
+    : requestedPreLength;
+  const preHours=(preLength*step)/REPLAY_HOUR;
   const reselectHours = opts?.reselectHours ??
     (opts?.profile === "coordinated"
       ? (opts?.strategies ?? defaultForInterval(interval)).microReselectHours
@@ -1819,8 +2091,6 @@ export function simulateSessions(
       : saved;
   const size = coordinated ? "base" : (opts?.size ?? "both");
   const span = WARMUP + preLength + replayLength;
-  const latest = Math.max(0, ...books.map((b) => lastClosedBar(b.bars)?.t ?? 0));
-  const end = opts?.end ?? latest + step;
   const start = end - span * step;
   const aligned = books.flatMap((b) => {
     const bars = closedBars(saneBars(b.bars)).filter((bar) => bar.t >= start && bar.t < end);

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_FLOORS, INDICATIONS, POSITION_RT_COST_PCT } from "./constants.ts";
+import { DEFAULT_FLOORS, INDICATIONS, LEGACY_INDICATIONS, POSITION_RT_COST_PCT } from "./constants.ts";
 import { blockQty, clampAxisPartial, clampBlockVol, closePnl, positionNotional, stopCappedQty } from "./math.ts";
 import { buildSeries, cellRollup, exitOnBar, indicationBoard, markPositions, mergeFills, openFromPerforming, signalAt, simulateSessions, sizedNotional, syncBooks, type Bar, type LivePos } from "./process.ts";
 
-import { normalizeStrategies } from "./strategies.ts";
+import { DEFAULT_STRATEGIES, normalizeStrategies } from "./strategies.ts";
 
 function bars(n = 90, drift = 0.003): Bar[] {
   const out: Bar[] = [];
@@ -54,7 +54,7 @@ test("both-hit bars take the stop with either candle color", () => {
 
 test("replay range follows the requested window", () => {
   const book = { symbol: "BTC-USDT", bars: bars(80, 0.002) };
-  const report = simulateSessions([book], 10_000, DEFAULT_FLOORS, { hours: 12, size: "base" });
+  const report = simulateSessions([book], 10_000, DEFAULT_FLOORS, { hours: 12, preHours: 12, size: "base" });
   assert.equal(report.ready, true);
   assert.equal(report.pre.length, 12);
   assert.equal(report.live.length, 12);
@@ -65,7 +65,7 @@ test("replay range follows the requested window", () => {
 
 test("session splits two closed 24h windows", () => {
   const book = { symbol: "BTC-USDT", bars: bars(80, 0.002) };
-  const report = simulateSessions([book], 10_000, DEFAULT_FLOORS);
+  const report = simulateSessions([book], 10_000, DEFAULT_FLOORS, { hours: 24, preHours: 24 });
   assert.equal(report.ready, true);
   assert.equal(report.pre.length, 24);
   assert.equal(report.live.length, 24);
@@ -75,6 +75,18 @@ test("session splits two closed 24h windows", () => {
     assert.ok(Number.isFinite(row.net));
     assert.ok(Number.isFinite(row.realized));
   }
+});
+
+test("30-day replay prehistory uses the longest synchronized tape and respects a shorter setting",()=>{
+  const tape=bars(140).map(bar=>({...bar,closed:true}));
+  const full=simulateSessions([{symbol:"BTC-USDT",bars:tape}],10_000,DEFAULT_FLOORS,{hours:12,size:"base"});
+  assert.equal(full.preHours,106);
+  assert.equal(full.pre.length,106);
+  const shorter=simulateSessions([{symbol:"BTC-USDT",bars:tape}],10_000,DEFAULT_FLOORS,{
+    hours:12,size:"base",strategies:normalizeStrategies({prehistoryDays:2}),
+  });
+  assert.equal(shorter.preHours,48);
+  assert.equal(shorter.pre.length,48);
 });
 
 test("axis and block stay inside 2.5x and reject 0.08", () => {
@@ -237,6 +249,32 @@ test("the opt-in multi-timeframe trend reads only closed minute frames", () => {
   const prefix = minuteBars.slice(0, 360);
   assert.equal(signalAt("baseTrendEfficiency", prefix, buildSeries(prefix), 359), 1);
   assert.equal(signalAt("baseTrendEfficiency", hourBars, buildSeries(hourBars), 359), 0);
+});
+
+test("cross-CTS indicator families and the Signals coordinator emit causal candidates", () => {
+  let price = 100;
+  const source: Bar[] = Array.from({ length: 180 }, (_, i) => {
+    const open = price;
+    price *= 1 + Math.sin(i / 8) * 0.004;
+    const close = price;
+    return {
+      t: 1_700_000_000_000 + i * 60_000,
+      o: open,
+      h: Math.max(open, close) * 1.003,
+      l: Math.min(open, close) * 0.997,
+      c: close,
+      v: 100 * (i % 11 + 1),
+      closed: true,
+    };
+  });
+  const series = buildSeries(source);
+  const imported = ["adxTrend", "psarReversal", "stochasticReclaim", "obvTrend", "cciReversion", "vwapCross", "signals"] as const;
+  for (const indication of imported) {
+    assert.ok(source.some((_, i) => signalAt(indication, source, series, i) !== 0), `${indication} emitted no candidate`);
+  }
+  assert.ok(imported.every((indication) => !DEFAULT_STRATEGIES.enabledIndications.includes(indication)));
+  assert.deepEqual(normalizeStrategies({ enabledIndications: INDICATIONS }).enabledIndications, INDICATIONS);
+  assert.deepEqual(DEFAULT_STRATEGIES.enabledIndications, LEGACY_INDICATIONS);
 });
 
 

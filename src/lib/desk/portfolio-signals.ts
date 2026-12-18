@@ -6,7 +6,7 @@ export type Regime = "trend" | "range" | "compression" | "transition" | "crisis"
 export const PORTFOLIO_TACTICS = ["pullback", "trend", "activity", "grid", "leader", "flow", "alert", "signals", "reversal", "scalp", ...TECHNICAL_TACTICS] as const;
 export type Tactic = typeof PORTFOLIO_TACTICS[number];
 export const POSITION_RANGES = {
-  native: [1,1], micro: [.22,.10], minimal: [.35,.2], short: [.65,.45], normal: [1,1], long: [1.35,1.7],
+  native: [1,1], micro: [.95,.1], minimal: [.35,.2], short: [.65,.45], normal: [1,1], long: [1.35,1.7],
 } as const;
 export type PositionRange = keyof typeof POSITION_RANGES;
 export type ExitProfile = "fixed" | "break-even" | "trail" | "runner";

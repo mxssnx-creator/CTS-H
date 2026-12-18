@@ -313,6 +313,18 @@ export const useDesk = create<DeskState>((set, get) => ({
         "autoPfRecent",
         "autoPfPenalty",
         "autoPfSamples",
+        "autoPfRecalcSamples",
+        "autoHoldTime",
+        "autoHoldSamples",
+        "autoHoldMinRatio",
+        "autoHoldMaxRatio",
+        "autoHoldStepRatio",
+        "autoDirectionalPauses",
+        "autoPauseSamples",
+        "autoPauseMinBars",
+        "autoPauseMaxBars",
+        "autoPauseStepBars",
+        "prehistoryDays",
       ] as const;
       if (!s.allow.change_floors) for (const key of qualificationKeys) delete accepted[key];
       const requested = accepted.interval;
@@ -331,6 +343,18 @@ export const useDesk = create<DeskState>((set, get) => ({
         microHoldMinutes: defaults.microHoldMinutes,
         microReplayGate: defaults.microReplayGate,
         microReselectHours: defaults.microReselectHours,
+        autoPfRecalcSamples: defaults.autoPfRecalcSamples,
+        autoHoldTime: defaults.autoHoldTime,
+        autoHoldSamples: defaults.autoHoldSamples,
+        autoHoldMinRatio: defaults.autoHoldMinRatio,
+        autoHoldMaxRatio: defaults.autoHoldMaxRatio,
+        autoHoldStepRatio: defaults.autoHoldStepRatio,
+        autoDirectionalPauses: defaults.autoDirectionalPauses,
+        autoPauseSamples: defaults.autoPauseSamples,
+        autoPauseMinBars: defaults.autoPauseMinBars,
+        autoPauseMaxBars: defaults.autoPauseMaxBars,
+        autoPauseStepBars: defaults.autoPauseStepBars,
+        prehistoryDays: defaults.prehistoryDays,
         marketCount: defaults.marketCount,
       } : s.strategies);
       const strategies = normalizeStrategies({ ...base, ...accepted });
@@ -340,6 +364,17 @@ export const useDesk = create<DeskState>((set, get) => ({
         strategies.stagedPaper !== s.strategies.stagedPaper ||
         strategies.microTargetCosts !== s.strategies.microTargetCosts ||
         strategies.microHoldMinutes !== s.strategies.microHoldMinutes ||
+        strategies.prehistoryDays !== s.strategies.prehistoryDays ||
+        strategies.autoHoldTime !== s.strategies.autoHoldTime ||
+        strategies.autoHoldSamples !== s.strategies.autoHoldSamples ||
+        strategies.autoHoldMinRatio !== s.strategies.autoHoldMinRatio ||
+        strategies.autoHoldMaxRatio !== s.strategies.autoHoldMaxRatio ||
+        strategies.autoHoldStepRatio !== s.strategies.autoHoldStepRatio ||
+        strategies.autoDirectionalPauses !== s.strategies.autoDirectionalPauses ||
+        strategies.autoPauseSamples !== s.strategies.autoPauseSamples ||
+        strategies.autoPauseMinBars !== s.strategies.autoPauseMinBars ||
+        strategies.autoPauseMaxBars !== s.strategies.autoPauseMaxBars ||
+        strategies.autoPauseStepBars !== s.strategies.autoPauseStepBars ||
         strategies.microExtended !== s.strategies.microExtended ||
         strategies.dynamic !== s.strategies.dynamic ||
         strategies.breakeven !== s.strategies.breakeven ||

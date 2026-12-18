@@ -1,24 +1,18 @@
-import { BOOK, TAG, type Floors } from "./constants.ts";
+import { BOOK, LASTN, TAG, type Floors } from "./constants.ts";
 import { CANDLE_INTERVALS, HOUR_MS, type CandleInterval } from "./intervals.ts";
-import { lastClosedBar, type Bar, type LivePos } from "./process.ts";
+import { lastClosedBar, REPLAY_WARMUP_BARS, type Bar, type LivePos } from "./process.ts";
 import { createStagedSession, DEFAULT_EXEC_STAGE, DEFAULT_LAST_WINDOWS, DEFAULT_PERCENT_GRID, DEFAULT_STAGES,
-  selectStageEntries, withStageManagement, type StageEntryIntent } from "./stages.ts";
+  realVariantsForGrid, selectStageEntries, withStageManagement, type StageEntryIntent, type StageGate } from "./stages.ts";
 import { DEFAULT_MANAGEMENT, type Management } from "./portfolio-sizing.ts";
 import { DEFAULT_STAGED_RANGE_PF } from "./range-qualification.ts";
-import { requiredPf, type StrategySettings } from "./strategies.ts";
+import type { StrategySettings } from "./strategies.ts";
 import { takerRoundTripCost, type VenueFees } from "./venue-fees.ts";
 
 type PaperMarket = { session: ReturnType<typeof createStagedSession>; lastClosed: number | undefined; cost: number };
 type MarketBook = { symbol: string; bars: Bar[]; fees?: VenueFees };
 type PaperScope = { system: string; connection: string };
 
-export function createStagedPaper(
-  strategies: StrategySettings, floors: Floors,
-  permissions: { normal: boolean; trailing: boolean; axis: boolean; block: boolean; dca: boolean; relate: boolean },
-) {
-  const { interval } = strategies;
-  const step = CANDLE_INTERVALS[interval];
-  const markets = new Map<string, PaperMarket>();
+export function stagedGatesForSettings(strategies:StrategySettings,floors:Floors):StageGate[] {
   const management: Management[] = DEFAULT_MANAGEMENT.flatMap((plan): Management[] => {
     if (plan.block && strategies.block && strategies.blockRatio>0) return [{...plan,block:{...plan.block,
       ratio:strategies.blockMode==="additive" ? Math.min(strategies.blockRatio,.75/plan.block.count) : strategies.blockRatio,
@@ -31,15 +25,52 @@ export function createStagedPaper(
     if (plan.axisRatio && strategies.axis && strategies.axisRatio>0) return [{...plan,axisRatio:strategies.axisRatio}];
     return [];
   });
-  const stages = DEFAULT_STAGES.map((stage, index) => {
-    const floor = index === 0 ? Math.max(floors.base, floors.overall) :
-      index === 1 ? floors.short : Math.max(floors.base, floors.short, floors.overall);
-    const minPf = Math.max(stage.minPf, requiredPf(floor, index === 2 ? 25 : stage.minSamples, strategies));
-    const variants=index===DEFAULT_STAGES.length-1 && management.length ? withStageManagement(stage.variants!,management) : stage.variants;
-    return { ...stage, minPf, variants };
+  const stages:StageGate[]=DEFAULT_STAGES.map((stage,index)=>{
+    const floor=index===0?Math.max(floors.base,floors.overall):
+      index===1?floors.short:Math.max(floors.base,floors.short,floors.overall);
+    const minPf=Math.max(stage.minPf,floor,strategies.minimumPf);
+    let variants=stage.variants;
+    const minSamples=stage.minSamples;
+    let window=stage.window;
+    if(index===DEFAULT_STAGES.length-1){
+      const holdSamples=Math.min(LASTN.exec,strategies.autoHoldSamples);
+      const pauseSamples=Math.min(LASTN.exec,strategies.autoPauseSamples);
+      const stepped=(minimum:number,maximum:number,step:number)=>{
+        const values:number[]=[];
+        for(let value=minimum;value<=maximum+1e-9;value+=step) values.push(Math.round(value*100)/100);
+        return values;
+      };
+      variants=realVariantsForGrid(
+        strategies.autoHoldTime?stepped(strategies.autoHoldMinRatio,strategies.autoHoldMaxRatio,strategies.autoHoldStepRatio):[1],
+        strategies.autoDirectionalPauses?stepped(strategies.autoPauseMinBars,strategies.autoPauseMaxBars,strategies.autoPauseStepBars):[],
+      );
+      variants=variants?.map(variant=>({...variant,minSamples:Math.max(stage.minSamples,
+        strategies.autoHoldTime&&variant.holdMul!==1?holdSamples:stage.minSamples,
+        strategies.autoDirectionalPauses&&variant.pause?pauseSamples:stage.minSamples)}));
+      window=LASTN.exec;
+    }
+    if(index===DEFAULT_STAGES.length-1&&management.length) variants=withStageManagement(variants!,management);
+    return {...stage,minPf,minSamples,window,variants,
+      ...(strategies.autoPf?{autoPfPenalty:strategies.autoPfPenalty,autoPfSamples:strategies.autoPfSamples,
+        autoPfRecalcSamples:strategies.autoPfRecalcSamples}:{autoPfPenalty:0,autoPfSamples:strategies.autoPfSamples,
+        autoPfRecalcSamples:strategies.autoPfRecalcSamples})};
   });
   stages.push({...DEFAULT_EXEC_STAGE,variants:undefined,
-    minPf:Math.max(DEFAULT_EXEC_STAGE.minPf,requiredPf(Math.max(floors.base,floors.short,floors.overall),25,strategies))});
+    minPf:Math.max(DEFAULT_EXEC_STAGE.minPf,floors.base,floors.short,floors.overall,strategies.minimumPf),
+    ...(strategies.autoPf?{autoPfPenalty:strategies.autoPfPenalty,autoPfSamples:strategies.autoPfSamples,
+      autoPfRecalcSamples:strategies.autoPfRecalcSamples}:{autoPfPenalty:0,autoPfSamples:strategies.autoPfSamples,
+      autoPfRecalcSamples:strategies.autoPfRecalcSamples})});
+  return stages;
+}
+
+export function createStagedPaper(
+  strategies: StrategySettings, floors: Floors,
+  permissions: { normal: boolean; trailing: boolean; axis: boolean; block: boolean; dca: boolean; relate: boolean },
+) {
+  const { interval } = strategies;
+  const step = CANDLE_INTERVALS[interval];
+  const markets = new Map<string, PaperMarket>();
+  const stages=stagedGatesForSettings(strategies,floors);
   let openings: StageEntryIntent[] | undefined;
 
   function append(book: MarketBook) {
@@ -58,11 +89,13 @@ export function createStagedPaper(
     if (market?.lastClosed !== undefined && continuous[0]!.t > market.lastClosed + step)
       market = undefined;
     if (!market) {
+      const availablePreIntervals=Math.max(1,continuous.length-REPLAY_WARMUP_BARS);
+      const preHours=Math.min(strategies.prehistoryDays*24,availablePreIntervals*step/HOUR_MS);
       market = {
         cost,
         session: createStagedSession({
           interval,
-          preHours: (interval === "1m" ? 6 : Math.max(12, step / HOUR_MS)),
+          preHours,
           equity: BOOK,
           retainReport: false,
           fastBrackets:true,

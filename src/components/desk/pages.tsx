@@ -1220,8 +1220,8 @@ export function SettingsPage() {
       </div>
       <Panel title="Auto PF">
         <p className="detail-copy">
-          The required PF starts at the configured minimum. Auto PF adds a larger margin when a
-          configuration has fewer closed trades.
+          The PF floor stays above one. The small-sample margin is modest and steps down after each
+          configured batch of new closes; execution still checks the exact latest 25 results.
         </p>
         <div className="option-list">
           <label>
@@ -1259,6 +1259,49 @@ export function SettingsPage() {
             label="Small-sample PF margin"
             disabled={!allow.change_floors || !strategies.autoPf}
           />
+          <StrategyField
+            name="autoPfRecalcSamples"
+            label="Recalculate after N new closes"
+            disabled={!allow.change_floors || !strategies.autoPf}
+          />
+        </div>
+      </Panel>
+      <Panel title="Automatic hold and pause evaluation">
+        <p className="detail-copy">
+          Hold and pause variants keep separate closed-result lanes. Long and short win/loss pauses
+          are evaluated independently; the Real stage rechecks each lane whenever a new close arrives
+          after its sample minimum. Hold multipliers scale each bracket's base expiry; pause values are
+          bars at the selected candle interval.
+        </p>
+        <div className="option-list">
+          <label>
+            <span>Auto-select maximum hold time (0.5×–2× candidates)</span>
+            <input type="checkbox" checked={strategies.autoHoldTime}
+              onChange={(event) => setStrategies({ autoHoldTime: event.currentTarget.checked })} />
+          </label>
+          <label>
+            <span>Auto-evaluate independent long/short win/loss pauses</span>
+            <input type="checkbox" checked={strategies.autoDirectionalPauses}
+              onChange={(event) => setStrategies({ autoDirectionalPauses: event.currentTarget.checked })} />
+          </label>
+        </div>
+        <div className="form-grid stop-fields">
+          <StrategyField name="autoHoldSamples" label="Minimum closes per hold lane"
+            disabled={!strategies.autoHoldTime} />
+          <StrategyField name="autoHoldMinRatio" label="Minimum hold multiplier"
+            disabled={!strategies.autoHoldTime} />
+          <StrategyField name="autoHoldMaxRatio" label="Maximum hold multiplier"
+            disabled={!strategies.autoHoldTime} />
+          <StrategyField name="autoHoldStepRatio" label="Hold multiplier step"
+            disabled={!strategies.autoHoldTime} />
+          <StrategyField name="autoPauseSamples" label="Minimum closes per pause lane"
+            disabled={!strategies.autoDirectionalPauses} />
+          <StrategyField name="autoPauseMinBars" label="Minimum pause (bars)"
+            disabled={!strategies.autoDirectionalPauses} />
+          <StrategyField name="autoPauseMaxBars" label="Maximum pause (bars)"
+            disabled={!strategies.autoDirectionalPauses} />
+          <StrategyField name="autoPauseStepBars" label="Pause step (bars)"
+            disabled={!strategies.autoDirectionalPauses} />
         </div>
       </Panel>
       <Panel
@@ -1305,6 +1348,7 @@ export function SettingsPage() {
           </label>
           <StrategyField name="microTargetCosts" label="Minimum target (× round-trip costs)" />
           <StrategyField name="microHoldMinutes" label="Maximum hold (minutes)" />
+          <StrategyField name="prehistoryDays" label="Replay prehistory (days, up to 30)" />
           <StrategyField name="microReselectHours" label="Replay reselection hours (0 = off)" />
           <StrategyField name="marketCount" label="Markets in live paper feed" />
           <StrategyField name="maxPaperPositions" label="Maximum open paper positions" />

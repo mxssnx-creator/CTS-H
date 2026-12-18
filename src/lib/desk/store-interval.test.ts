@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK, INDICATIONS, RESEARCH_INDICATIONS } from "./constants.ts";
+import { BOOK, LEGACY_INDICATIONS } from "./constants.ts";
 import { SYSTEM_ID } from "./coord.ts";
 import { normalizeStrategies } from "./strategies.ts";
 import { mergeSnapshots } from "./snapshot.ts";
 import { useDesk, type SnapBook } from "./store.ts";
 import { barSignature, type Cell, type LivePos } from "./process.ts";
 
-const standardIndications=INDICATIONS.filter(indication=>!new Set<string>(RESEARCH_INDICATIONS).has(indication));
+const standardIndications=LEGACY_INDICATIONS;
 
 function book(interval: number): SnapBook {
   const now = Date.now();

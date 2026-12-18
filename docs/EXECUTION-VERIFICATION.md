@@ -2,12 +2,12 @@
 
 - [x] **Lane construction.** The Last grid has neutral 0 and independent positive and negative windows 1–5. TP/SL pair, indication, direction and strategy have separate lane identities.
 - [x] **Stage lineage.** Tests trace Base → Main → Real → Exec. A child set receives entries opened while its immediate parent was valid. Exec inherits the Real strategy and builds its own closed evidence.
-- [x] **Eligibility.** Tests cover closed-only evidence, minimum samples, per-range and exact-bracket PF floors, minimum target after costs, drawdown caps and the final exact Last-25 gate.
+- [x] **Eligibility.** Tests cover closed-only evidence, minimum samples, per-range and exact-bracket PF floors, minimum target after costs, drawdown caps, Exec's 12-close stage qualification and the separate exact Last-25 gate.
 - [x] **Strategy calculations.** Tests cover Axis, Block counts 1–6, DCA, Relate, fast Signals and independent long/short cooldowns. The modeled stop-risk budget is unchanged by a volume increase.
 - [x] **Fee accounting.** The replay separates contract maker and taker rates, marks fallback rates, deducts fees per fill, and tests the passive-target assumptions separately.
 - [x] **Archive coverage.** The longer capture has 100 aligned markets and 11,580 closed minute bars per market. It includes SOL, XRP and BCH. The full configuration and fast-bracket diagnostics record separate evaluation and prehistory durations.
 - [x] **Memory and ranking.** Grouped batch replay releases independent indication trees as it advances. A paired regression verifies the same stage totals, qualified candidates and globally ranked execution book as an ungrouped replay.
-- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 384 tests with four skipped. It includes a controlled positive fixture, exact Last-25 checks, and tests for closed-evidence handoff and shadow continuation through invalid ancestors.
+- [x] **Code verification.** The current full regression suite passes 391 tests with four skipped. Typecheck and Vite production build pass; lint reports zero errors and four existing warnings. A controlled positive fixture proves Exec may qualify at 12 closes while the final exact Last-25 PF gate still blocks until 25.
 - [x] **100 markets with 20 days of prehistory.** The public-market archive contains 36,704 contiguous one-minute bars per market. Five-day staged and portfolio runs used 480 hours of prehistory. The staged window started and ended 22 minutes later to include its additional indicator warmup.
 - [ ] **Forward profitability.** The frozen taker profile failed the independent holdout. The test recorded five closes and eleven orders, with net −0.0657 USDT, PF 0.4752 and peak drawdown 0.1564 USDT. The 25-close and PF 1.15 thresholds both failed.
 - [ ] **Live parity.** Compare venue fills, fee roles, slippage and protection to the paper trace on a separately authorized connection.
@@ -67,4 +67,44 @@ Requiring the final stage to evaluate a 25-close window before its separate entr
 
 The same fixed profile ran as a diagnostic on a later 24-hour demo window with the same 100 markets. It added 4,060,650 blocked-entry shadow observations. All 4,261,950 Exec evaluation checks still failed the 25-close sample minimum. No order qualified, and the staged execution defaults remain in place.
 
+## Exec 12-close gate and 100-market long-prehistory retest
+
+The path-25 experiment had mistakenly set Exec's ordinary lane minimum to 25 even though the independent entry gate already requires 25 closed results. Exec now uses a 25-result rolling stage window and a 12-close minimum, so a lane can qualify and continue collecting evidence before it has 25 closes. This does not allow an early entry: the entry gate still reads exactly the newest 25 closes and requires PF above 1 and at least the applicable bracket floor. A deterministic positive fixture confirms that entries are rejected while the lane has fewer than 25 closes and can pass after the exact window is complete.
+
+Both retests used 100 aligned public-market symbols, all 18 one-minute indications, all eleven independent Last windows (neutral 0 and positive/negative 1–5), six previously selected TP/SL controls, a 12-position portfolio cap and contract taker fees plus 1 bp per-side modeled slippage. Each market had contiguous one-minute bars. Calibration and forward windows did not overlap.
+
+| Window | Evaluation | Prehistory | Exec lanes | Exec ever valid | Exec active closes | Exact Last-25 passes | Selected positions |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Calibration, ending 2026-12-13 07:00 UTC | 24 h | 467 h | 520,960 | 7,200 | 0 | 0 | 0 |
+| Forward, 2026-12-13 07:00 to 2026-12-18 07:00 UTC | 120 h | 480 h | 1,171,940 | 60,604 | 0 | 0 | 0 |
+
+The longer forward window still did not produce an executable four-stage path. Base recorded 66 evaluation closes at PF 0.6659, net −1.1923 USDT and peak drawdown 2.3028 USDT. Main, Real and Exec recorded zero active closes. Exec's 60,604 qualifying lanes include prehistory/shadow evidence; they did not correspond to active entries with all ancestors valid. No active Exec entry reached the final Last-25 check. The new gate removed the artificial 25-sample minimum, but upstream path qualification and negative Base performance remain blockers. This result is not positive, so the profile is not promoted to defaults and the PR remains unmerged.
+
 In the separate public portfolio comparison, the trend control had zero orders. The trend, ADX and Signals profile produced 13 closes and 30 paper orders during calibration, with net −0.3451 USDT and PF 0.1497. Neither profile qualified for the later portfolio replay. The later trend control remained flat.
+
+## Longer default prehistory and independent evaluation settings
+
+- [x] **Longer default.** Replay prehistory defaults to 30 days. Offline replays cap that request to synchronized contiguous data after warmup and the evaluation window. Explicit prehistory requests remain strict.
+- [x] **PF defaults.** The overall/minimum PF defaults are lower while remaining above 1. TP-specific Sprint/Micro floors were lowered to 1.15–1.25. The 25-close execution gate remains exact and requires PF above 1 and at least the applicable TP floor.
+- [x] **Batched Auto PF.** Default small-sample margin is 0.05, prior sample count 4, recalculation every 5 new closed results. Stage PF floors update per lane; the execution gate still requires exactly the latest 25 closes.
+- [x] **Hold-time lanes.** Settings expose automatic hold evaluation, independent closed-sample minimum, and candidate multiplier minimum/maximum/step. Default candidates are 0.5×, 1×, 1.5× and 2× each bracket's base hold.
+- [x] **Pause lanes.** Settings expose automatic pause evaluation, independent closed-sample minimum, and pause-bar minimum/maximum/step. Long-win, long-loss, short-win and short-loss are each evaluated in their own lane; default positive candidates are 2 and 6 bars.
+- [x] **Four-hour audit.** The staged replay now records active closes by stage and portfolio executions in four-hour blocks for HTML reporting.
+- [x] **Code verification.** The current full test suite passes 391 of 395 tests; four are skipped. TypeScript typecheck and the Vite production build pass. Lint reports four existing warnings and no errors.
+- [x] **100-market five-day replay.** All 100 markets, 18 indications, six TP/SL brackets and 11 independent Last-N lanes were processed. Requested 720-hour prehistory was capped to the available 491.37 hours.
+- [ ] **Positive forward performance.** The replay produced 102 active Base closes at PF 0.5195, net −2.7038 USDT and drawdown 2.7150 USDT. Main, Real and Exec had zero active evaluation closes; zero entries passed Last-25 and the executed book remained flat. More Base closes did not improve profitability.
+- [ ] **Promotion and merge.** Do not promote the configuration or merge PR #12 until a non-overlapping forward window produces positive executed net and PF above 1 after the modeled costs.
+
+The detailed stage, bracket, Last-N, variant, qualification and four-hour tables are in [CTS-H-100-Market-Last-25-30d-Prehistory.html](CTS-H-100-Market-Last-25-30d-Prehistory.html). This was a historical public-market simulation, not live execution. It reuses the 100-market archive used in the earlier holdout study, so it is a sensitivity retest rather than independent out-of-sample evidence.
+
+## 8-market random 10-day replay
+
+The seeded sample selected 10 distinct UTC dates from the available 28 November–17 December 2026 archive: 2, 5–9, 11–13 and 15 December. Each window used eight symbols, 72 hours of prehistory, 22 warm-up bars and 24 hours of evaluation. This fits inside the requested two-month range, though the supplied archive spans only 19 days.
+
+The full indication sweep covered all 25 indication families and the 15/20/30/36 bp Tick, Scalp, Micro and Sprint brackets. With 5 bp taker fees per side plus 1 bp slippage per side, the 3× round-trip cost floor was 36 bp. Tick, Scalp and Micro30 were cost rejected. Sprint36 passed the cost filter, but no Base lane stayed valid at an evaluation end; no downstream Real or Exec lane produced an execution.
+
+Defaults were then narrowed to the eight core indications and 12 Micro/Low-Range/sprint bracket configurations; the ATR short/wide grid became opt-in. The 10 exact-default stage runs processed 168,960 Base lanes in 24.1 seconds of stage compute (2.16–2.76 seconds per 24-hour window), with progress on all eight markets. No lane was valid at a window end, no Exec lane was created, and the final exact Last-25 execution check was not reached.
+
+The portfolio replay used the updated Micro-only range and default candle-based sources across 10 days. It processed 1,540,208 candidates in 40.9 seconds of compute. The cost gate rejected 22,684 candidates (1.47%); PF/evidence checks rejected 1,484,417 and no candidate was admitted. There were zero closes and zero orders, so net and PF are undefined. Leader, flow and alert sources were not supplied with events and remain opt-in rather than labeled losing.
+
+The 4-hour stage/book rollups, daily lane counts, indication/range summaries and per-source rejection ledger are in [CTS-H-Random-8-Market-10-Day-Costed-Simulation.html](CTS-H-Random-8-Market-10-Day-Costed-Simulation.html). The PR can be updated with these changes, but stays unmerged until a separate positive forward profile passes its PF and Last-25 conditions.

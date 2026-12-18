@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOOK, DEFAULT_FLOORS, INDICATIONS, MODEL_STOP_RISK, RESEARCH_INDICATIONS } from "./constants.ts";
+import { BOOK, DEFAULT_FLOORS, LEGACY_INDICATIONS, MODEL_STOP_RISK } from "./constants.ts";
 import { protectiveStop, sizeAfterLosses, targetDistance } from "./management.ts";
 import { closePnl } from "./math.ts";
 import { exitOnBar, simulateSessions, type Bar } from "./process.ts";
+import { stagedGatesForSettings } from "./staged-paper.ts";
+import { stagedPfFloor } from "./stages.ts";
 import {
   adjustPosition,
   managedEntry,
@@ -22,17 +24,19 @@ const winners = [-2, 2, 1, 3, 1, 2];
 const entry = { notional: 100, entry: 100, stop: 95, target: 110, cost };
 const isolated = {axis:false,block:false,dca:false,relate:false};
 
-test("the presets enable all supported indications and all four strategies", () => {
-  assert.deepEqual(defaultForInterval("1m").enabledIndications, INDICATIONS);
+test("defaults enable the core indications and all four strategies while keeping unvalidated families opt-in", () => {
+  assert.deepEqual(defaultForInterval("1m").enabledIndications, LEGACY_INDICATIONS);
   assert.equal(defaultForInterval("1m").marketCount, 50);
   assert.equal(defaultForInterval("1m").microReplayGate, true);
-  const standard=INDICATIONS.filter(indication=>!new Set<string>(RESEARCH_INDICATIONS).has(indication));
-  assert.deepEqual(defaultForInterval("5m").enabledIndications, standard);
+  assert.deepEqual(defaultForInterval("5m").enabledIndications, LEGACY_INDICATIONS);
   assert.equal(defaultForInterval("5m").marketCount, 60);
   const quarterHour = defaultForInterval("15m");
-  assert.deepEqual(quarterHour.enabledIndications, standard);
+  assert.deepEqual(quarterHour.enabledIndications, LEGACY_INDICATIONS);
   assert.ok(STRATEGY_TYPES.every(key=>quarterHour[key] && defaultForInterval("1m")[key]));
-  assert.equal(quarterHour.minimumPf, 1.35);
+  assert.equal(quarterHour.shortRange, true);
+  assert.equal(quarterHour.wideRange, false);
+  assert.equal(quarterHour.microTargetCosts, 3);
+  assert.equal(quarterHour.minimumPf, 1.15);
   assert.equal(quarterHour.microReselectHours, 24);
   assert.equal(quarterHour.microHoldMinutes, 240);
 });
@@ -43,11 +47,48 @@ test("Auto PF applies an independent small-sample margin above the configured fl
     minimumPf: 1.2,
     autoPfPenalty: 0.4,
     autoPfSamples: 4,
+    autoPfRecalcSamples: 1,
   });
   assert.equal(requiredPf(1, 4, settings), 1.6);
   assert.ok(Math.abs(requiredPf(1, 16, settings) - 1.4) < 1e-12);
   assert.equal(requiredPf(1.35, 16, settings), 1.55);
   assert.equal(requiredPf(1.35, 16, { ...settings, autoPf: false }), 1.35);
+});
+
+test("PF margins recalculate only after the configured closed-sample batch",()=>{
+  const policy={penalty:.05,priorSamples:4,recalcEvery:5};
+  assert.ok(Math.abs(stagedPfFloor(1.1,4,policy)-1.15)<1e-12);
+  assert.equal(stagedPfFloor(1.1,5,policy),1.1+.05*Math.sqrt(4/5));
+  assert.equal(stagedPfFloor(1.1,9,policy),stagedPfFloor(1.1,5,policy));
+  assert.equal(stagedPfFloor(1.1,10,policy),1.1+.05*Math.sqrt(4/10));
+  assert.equal(normalizeStrategies().autoPfPenalty,.05);
+  assert.equal(normalizeStrategies().autoPfRecalcSamples,5);
+  assert.equal(normalizeStrategies().prehistoryDays,30);
+  assert.equal(normalizeStrategies().autoHoldMinRatio,.5);
+  assert.equal(normalizeStrategies().autoHoldMaxRatio,2);
+  assert.equal(normalizeStrategies().autoPauseStepBars,4);
+});
+
+test("auto hold and win/loss pause candidates have independent closed-result lanes",()=>{
+  const settings=normalizeStrategies({autoHoldSamples:12,autoPauseSamples:18});
+  const real=stagedGatesForSettings(settings,DEFAULT_FLOORS)[2]!;
+  assert.equal(real.minSamples,8);
+  assert.ok(real.window!>=18);
+  const variants=real.variants!;
+  assert.deepEqual([...new Set(variants.map(variant=>variant.holdMul))].sort(),[.5,1,1.5,2]);
+  assert.ok(variants.filter(variant=>variant.holdMul!==1).every(variant=>variant.minSamples===12));
+  assert.ok(variants.filter(variant=>variant.pause).every(variant=>variant.minSamples===18));
+  for(const key of ["long.win","long.loss","short.win","short.loss"] as const){
+    const [side,result]=key.split(".") as ["long"|"short","win"|"loss"];
+    const independent=variants.filter(variant=>variant.pause &&
+      variant.pause[side][result]>0 &&
+      variant.pause[side][result=== "win" ? "loss":"win"]===0 &&
+      variant.pause[side=== "long" ? "short":"long"].win===0 &&
+      variant.pause[side=== "long" ? "short":"long"].loss===0);
+    assert.deepEqual([...new Set(independent.map(variant=>variant.pause![side][result]))].sort((a,b)=>a-b),[2,6]);
+  }
+  const fixed=stagedGatesForSettings(normalizeStrategies({autoHoldTime:false,autoDirectionalPauses:false}),DEFAULT_FLOORS)[2]!;
+  assert.ok(fixed.variants!.every(variant=>variant.holdMul===1&&!variant.pause));
 });
 
 test("normalized volume factor uses tenths and invalid strategy preferences stay bounded", () => {

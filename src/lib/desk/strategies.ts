@@ -1,5 +1,5 @@
 import { DEFAULT_TRAILS, type TrailSettings } from "./management.ts";
-import { INDICATIONS, MAX_MINUTE_MARKETS, MAX_MUL, MODEL_STOP_RISK, RESEARCH_INDICATIONS, type Indication } from "./constants.ts";
+import { INDICATIONS, LEGACY_INDICATIONS, MAX_MINUTE_MARKETS, MAX_MUL, MODEL_STOP_RISK, type Indication } from "./constants.ts";
 import { closePnl, profitFactor } from "./math.ts";
 import { isCandleInterval, type CandleInterval } from "./intervals.ts";
 
@@ -16,9 +16,19 @@ export const STRATEGY_LIMITS = {
   marketCount: [1, 60, 1],
   maxPaperPositions: [1, 500, 1],
   volumeFactor: [0.1, 10, 0.1],
-  minimumPf: [1, 4, 0.05],
+  minimumPf: [1.01, 4, 0.01],
   autoPfPenalty: [0, 2, 0.05],
   autoPfSamples: [4, 15, 1],
+  autoPfRecalcSamples: [1, 25, 1],
+  autoHoldSamples: [4, 25, 1],
+  autoHoldMinRatio: [0.25, 2, 0.25],
+  autoHoldMaxRatio: [0.5, 4, 0.25],
+  autoHoldStepRatio: [0.25, 1, 0.25],
+  autoPauseSamples: [4, 25, 1],
+  autoPauseMinBars: [1, 12, 1],
+  autoPauseMaxBars: [1, 12, 1],
+  autoPauseStepBars: [1, 6, 1],
+  prehistoryDays: [1, 30, 1],
   microTargetCosts: [0, 5, 0.1],
   microHoldMinutes: [10, 480, 5],
   microReselectHours: [0, 168, 1],
@@ -54,26 +64,41 @@ export type StrategySettings = TrailSettings &
     wideRange: boolean;
     autoPf: boolean;
     autoPfRecent: boolean;
+    autoHoldTime: boolean;
+    autoDirectionalPauses: boolean;
     microExtended: boolean;
     microReplayGate: boolean;
     stagedPaper: boolean;
     interval: CandleInterval;
   };
 
-const minuteOnly = new Set<Indication>(RESEARCH_INDICATIONS);
-const standardIndications = INDICATIONS.filter(indication=>!minuteOnly.has(indication));
+// Keep the tested core indicators active by default. New/imported and research families
+// remain selectable, but this replay did not validate them for default activation.
+const standardIndications: readonly Indication[] = LEGACY_INDICATIONS;
 
 export const DEFAULT_STRATEGIES: StrategySettings = {
   ...DEFAULT_TRAILS,
   marketCount: 16,
   maxPaperPositions: 12,
   volumeFactor: 1,
-  minimumPf: 1,
+  minimumPf: 1.05,
   autoPf: true,
   autoPfRecent: true,
-  autoPfPenalty: 0.15,
+  autoPfPenalty: 0.05,
   autoPfSamples: 4,
-  microTargetCosts: 1.5,
+  autoPfRecalcSamples: 5,
+  autoHoldSamples: 12,
+  autoHoldMinRatio: 0.5,
+  autoHoldMaxRatio: 2,
+  autoHoldStepRatio: 0.5,
+  autoPauseSamples: 12,
+  autoPauseMinBars: 2,
+  autoPauseMaxBars: 6,
+  autoPauseStepBars: 4,
+  prehistoryDays: 30,
+  autoHoldTime: true,
+  autoDirectionalPauses: true,
+  microTargetCosts: 3,
   microHoldMinutes: 120,
   microReselectHours: 0,
   microExtended: false,
@@ -82,26 +107,26 @@ export const DEFAULT_STRATEGIES: StrategySettings = {
   interval: "1h",
   enabledIndications: standardIndications,
   shortRange: true,
-  wideRange: true,
+  wideRange: false,
   axis: true,
   block: true,
   dca: true,
   relate: true,
   axisRatio: 0.1,
-  axisPf: 1.25,
+  axisPf: 1.1,
   axisSamples: 25,
   axisLookback: 25,
   blockLevels: 2,
   blockRatio: 0.15,
   blockTargetShare: 0.4,
-  blockPf: 1.2,
+  blockPf: 1.1,
   blockMode: "shared",
   dcaLevels: 1,
   dcaRatio: 0.25,
   dcaStopShare: 0.4,
   relateSteps: 3,
   relateRatio: 0.1,
-  relatePf: 1.2,
+  relatePf: 1.1,
   relateSamples: 25,
   relateLookback: 25,
   relateMode: "shared",
@@ -114,7 +139,7 @@ export function defaultForInterval(interval: CandleInterval): StrategySettings {
       ...DEFAULT_STRATEGIES,
       interval,
       marketCount: 60,
-      minimumPf: 1.35,
+      minimumPf: 1.15,
       microExtended: true,
       microHoldMinutes: 240,
       microReselectHours: 24,
@@ -122,7 +147,7 @@ export function defaultForInterval(interval: CandleInterval): StrategySettings {
   }
   if (interval === "1m" || interval === "5m")
     return { ...DEFAULT_STRATEGIES, interval, marketCount: interval === "1m" ? MAX_MINUTE_MARKETS : 60,
-      enabledIndications: interval === "1m" ? INDICATIONS : standardIndications, microReplayGate: interval === "1m" };
+      enabledIndications: standardIndications, microReplayGate: interval === "1m" };
   return { ...DEFAULT_STRATEGIES, interval };
 }
 
@@ -137,6 +162,8 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
     "wideRange",
     "autoPf",
     "autoPfRecent",
+    "autoHoldTime",
+    "autoDirectionalPauses",
     "microExtended",
     "microReplayGate",
     "stagedPaper",
@@ -166,6 +193,10 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
   }
   if (config.axisSamples > config.axisLookback) config.axisSamples = config.axisLookback;
   if (config.relateSamples > config.relateLookback) config.relateSamples = config.relateLookback;
+  if(config.autoHoldMinRatio>config.autoHoldMaxRatio)
+    [config.autoHoldMinRatio,config.autoHoldMaxRatio]=[config.autoHoldMaxRatio,config.autoHoldMinRatio];
+  if(config.autoPauseMinBars>config.autoPauseMaxBars)
+    [config.autoPauseMinBars,config.autoPauseMaxBars]=[config.autoPauseMaxBars,config.autoPauseMinBars];
   if (config.interval === "1m") config.marketCount = Math.min(config.marketCount, MAX_MINUTE_MARKETS);
   if (input.blockMode === "additive" || input.blockMode === "shared")
     config.blockMode = input.blockMode;
@@ -183,13 +214,14 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
 
 export type PfSettings = Pick<
   StrategySettings,
-  "minimumPf" | "autoPf" | "autoPfPenalty" | "autoPfSamples" | "autoPfRecent"
+  "minimumPf" | "autoPf" | "autoPfPenalty" | "autoPfSamples" | "autoPfRecalcSamples" | "autoPfRecent"
 >;
 
 export function requiredPf(floor: number, samples: number, settings?: PfSettings) {
   const minimum = Math.max(floor, settings?.minimumPf ?? 0);
   if (!settings?.autoPf) return minimum;
-  const support = Math.max(settings.autoPfSamples, samples);
+  const interval = Math.max(1, settings.autoPfRecalcSamples ?? 1);
+  const support = Math.max(settings.autoPfSamples, Math.floor(Math.max(0, samples) / interval) * interval);
   return minimum + settings.autoPfPenalty * Math.sqrt(settings.autoPfSamples / support);
 }
 

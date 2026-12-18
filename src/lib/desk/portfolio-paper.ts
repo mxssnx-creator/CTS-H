@@ -93,7 +93,9 @@ type Position = {
 };
 type Lane = { accepted: number; history: number[]; position?: Position; audit?: ProcessedLane };
 type ProcessedLane = { tactic: Tactic; source: string; range: string; exit: string; management?:string; bracketId?:string;
-  signals: number; costRejected: number; mature: number; admitted: number };
+  signals: number; costRejected: number; missingEvidence: number; poorEvidence: number; recentRejected: number;
+  tacticPaused: number; portfolioPaused: number; relationPaused: number; relationImmature: number; blocked: number;
+  mature: number; admitted: number };
 type LossPause = { losses: number; until: number };
 type Counts = { signals: number; admitted: number; poorEvidence: number; recentRejected: number; missingEvidence: number; blocked: number; chase: number; portfolioPaused: number; tacticPaused: number; costRejected: number; relationPaused: number; relationImmature: number; winPaused: number; lossPaused: number; axis: number; relate: number };
 export type PortfolioFill = {
@@ -437,7 +439,9 @@ export function createPaperPortfolio(
       if (enabled && !lane.audit) {
         const management=idea.management?.id;
         const auditKey=JSON.stringify([tactic,source,range,exit,management,bracketId]);
-        lane.audit=processed.get(auditKey) ?? { tactic,source,range,exit,management,bracketId,signals:0,costRejected:0,mature:0,admitted:0 };
+        lane.audit=processed.get(auditKey) ?? { tactic,source,range,exit,management,bracketId,
+          signals:0,costRejected:0,missingEvidence:0,poorEvidence:0,recentRejected:0,tacticPaused:0,
+          portfolioPaused:0,relationPaused:0,relationImmature:0,blocked:0,mature:0,admitted:0 };
         processed.set(auditKey,lane.audit);
       }
       const audit = enabled ? lane.audit : undefined;
@@ -468,17 +472,17 @@ export function createPaperPortfolio(
       lane.position = shadow;
       activeShadows.add(lane);
       if (pf === undefined) {
-        if (enabled && !final) counts.missingEvidence++;
+        if (enabled && !final) { counts.missingEvidence++; if (audit) audit.missingEvidence++; }
         continue;
       }
       const requiredPf=configuredPfFloor(policy.minimumPf,range,bracketId,policy.rangePfFloors,policy.bracketPfFloors);
       if (pf < requiredPf) {
-        if (enabled && !final) counts.poorEvidence++;
+        if (enabled && !final) { counts.poorEvidence++; if (audit) audit.poorEvidence++; }
         continue;
       }
       const recentPf=recentFloor ? qualifiedPf(lane.history.slice(-12)) : undefined;
       if ((recentPf ?? 0)<recentFloor) {
-        if (enabled && !final) counts.recentRejected++;
+        if (enabled && !final) { counts.recentRejected++; if (audit) audit.recentRejected++; }
         continue;
       }
       const rank = policy.candidateRanking === "payoff" ? estimatedPayoff(lane.history) : pf;
@@ -514,17 +518,17 @@ export function createPaperPortfolio(
     if (enabled && !final) for (const { idea, pf, requiredPf, recentPf, budget, market, bracket, lane, audit } of candidates) {
       const tacticPf = tacticEvidence.get(tacticScope(idea));
       if (policy.tacticPf > 0 && (tacticPf === undefined ? policy.matureEvidence : tacticPf < policy.tacticPf)) {
-        counts.tacticPaused++; continue;
+        counts.tacticPaused++; if (audit) audit.tacticPaused++; continue;
       }
-      if (!portfolioAllowed) { counts.portfolioPaused++; continue; }
+      if (!portfolioAllowed) { counts.portfolioPaused++; if (audit) audit.portfolioPaused++; continue; }
       const [symbolKey,tacticKey,directionKey] = relationKeys(idea);
       const relations = [symbolKey,tacticKey,directionKey].map(key => qualifiedPf(related.get(key) ?? []));
       const known = relations.filter((value): value is number => value !== undefined);
       if (policy.relationPf > 0 && known.some(value => value < policy.relationPf)) {
-        counts.relationPaused++; continue;
+        counts.relationPaused++; if (audit) audit.relationPaused++; continue;
       }
       if (policy.relationPf > 0 && policy.matureEvidence && known.length < relations.length) {
-        counts.relationImmature++; continue;
+        counts.relationImmature++; if (audit) audit.relationImmature++; continue;
       }
       const pauseKey = JSON.stringify([idea.symbol,idea.tactic,idea.side]);
       const configPause=policy.directionalPauses ? configPauses.get(laneKey(idea)) : undefined;
@@ -559,7 +563,7 @@ export function createPaperPortfolio(
         policy.maxExposure * policy.directionalShare - sum(directional),
         policy.maxExposure * policy.groupShare - sum(group),scopedHeadroom);
       if (!allowed || positions.has(idea.symbol) || positions.size >= policy.maxPositions || cap <= 0) {
-        counts.blocked++;
+        counts.blocked++; if (audit) audit.blocked++;
         continue;
       }
       const position = open(idea,market,t,cap,fees[idea.symbol]!,bracket,
@@ -579,7 +583,7 @@ export function createPaperPortfolio(
         reserved += cap;
         counts.admitted++;
         if (audit) audit.admitted++;
-      } else counts.blocked++;
+      } else { counts.blocked++; if (audit) audit.blocked++; }
     }
     for (const lane of activeShadows) {
       if (!lane.position) continue;

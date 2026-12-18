@@ -1,8 +1,8 @@
 export type RangePfFloors = Readonly<Record<string,number>>;
 export const DEFAULT_STAGED_RANGE_PF: RangePfFloors = {
-  "Sprint 20bp":1.55,"Sprint 30bp":1.5,"Sprint 36bp":1.5,"Sprint 38bp":1.5,"Sprint 42bp":1.45,"Quick 52bp":1.4,Micro:1.35,
+  "Sprint 36bp":1.2,"Sprint 38bp":1.2,"Sprint 42bp":1.18,"Quick 52bp":1.15,Micro:1.15,
 };
-export const DEFAULT_FAST_BRACKET_PF: RangePfFloors = {"equal-20bp":1.55,"equal-30bp":1.5,"equal-36bp":1.5,"equal-38bp":1.5,"equal-40bp":1.45};
+export const DEFAULT_FAST_BRACKET_PF: RangePfFloors = {"equal-49bp":1.2,"equal-50bp":1.2,"equal-52bp":1.18,"equal-60bp":1.15};
 
 export function validatePfFloors(floors:RangePfFloors|undefined) {
   if (floors!==undefined && (!floors || typeof floors!=="object" || Array.isArray(floors) ||

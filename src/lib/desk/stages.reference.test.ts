@@ -35,14 +35,16 @@ test("replay profiles change upstream evidence and retain the same independent L
   const baseline = stageProfile("baseline", null);
   assert.deepEqual(baseline, [...DEFAULT_STAGES, DEFAULT_EXEC_STAGE]);
   const responsive = stageProfile("responsive", null), inherited = stageProfile("inherited-protection", null);
-  assert.deepEqual(responsive.slice(0, 3).map(stage => stage.window), [32,16,32]);
+  assert.deepEqual(responsive.slice(0, 3).map(stage => stage.window), [32,16,25]);
   assert.ok(inherited[2]!.variants?.every(variant => variant.inheritProtection));
+  assert.equal(inherited[2]!.window,25);
+  assert.equal(inherited[3]!.window,25);
   for (const profile of STAGE_PROFILES) {
     const stages = stageProfile(profile, null).map(stage =>
       stage.variants ? {...stage,variants:stage.variants.slice(0,1)} : stage);
-    const final = profile === "responsive-carry" ? {...DEFAULT_EXEC_STAGE,carryClosedEvidence:true}
-      : profile === "responsive-path-25" ? {...DEFAULT_EXEC_STAGE,window:25,minSamples:25,minZ:1.65} : DEFAULT_EXEC_STAGE;
+    const final = profile === "responsive-path-25" ? {...DEFAULT_EXEC_STAGE,window:25,minSamples:12,minZ:1.65} : DEFAULT_EXEC_STAGE;
     assert.deepEqual(stages.at(-1),final);
+    assert.equal(stages[2]!.window,25);
     const report = runStages(edgeBooks.slice(0, 1), { ...base, stages, indications: ["move"],
       brackets: [{range:"Test",tpPct:.006,slPct:.004,holdMin:60}], lastWindows: DEFAULT_LAST_WINDOWS });
     assert.equal(report.execution.window, 25);
@@ -50,70 +52,66 @@ test("replay profiles change upstream evidence and retain the same independent L
   }
 });
 
-test("final stage can take a closed snapshot of its unchanged strategy without backdated entries", ()=>{
-  const step = 60_000, start = 1_800_000_000_000;
-  const bars = Array.from({length:143}, (_, i): Bar => {
-    const o = 100 * 1.008 ** i;
-    return {t:start+i*step,o,h:o*1.007,l:o*.9998,c:o*1.006,v:100,closed:true};
-  });
-  const run = (carryClosedEvidence: boolean) => {
-    const first = DEFAULT_STAGES[1]!.variants![0]!;
-    const stages = [
-      {...DEFAULT_STAGES[0]!,minSamples:4,minZ:0},
-      {...DEFAULT_STAGES[1]!,minSamples:4,minZ:0,variants:[first]},
-      {...DEFAULT_STAGES[2]!,minSamples:25,minZ:0,variants:[first]},
-      {...DEFAULT_EXEC_STAGE,minZ:0,carryClosedEvidence},
-    ];
-    const openings: number[] = [];
-    let realCloses = 0, realAtQualification = -1;
-    const report = runStages([{symbol:"EDGE",bars}], {
-      interval:"1m",hours:2,preHours:1/60,stages,indications:["move"],
-      brackets:[{range:"Test",tpPct:.004,slPct:.004,holdMin:1}],
-      auditIntent: row => openings.push(row.t),
-      trace: row => {
-        if (row.stage !== 2) return;
-        realCloses++;
-        if (row.valid && realAtQualification<0) {
-          assert.equal(realCloses,25);
-          realAtQualification = bars[row.bar]!.t;
-        }
-      },
-    });
-    return {report,openings,realAtQualification};
-  };
-  const carried = run(true), fresh = run(false);
-  assert.equal(carried.report.execution.inheritedLanes,1);
-  assert.equal(carried.report.execution.inheritedCloses,25);
-  assert.equal(carried.openings[0],carried.realAtQualification+step);
-  assert.equal(fresh.openings[0],fresh.realAtQualification+26*step);
-  assert.ok(carried.report.book.net>0 && carried.report.book.trades>fresh.report.book.trades);
+test("an unvalidated parent creates no downstream sets or entries",()=>{
+  const stages=[...DEFAULT_STAGES.map((stage,index)=>({...stage,minPf:index===0?10:1.05,minSamples:4,minZ:0})),
+    {...DEFAULT_EXEC_STAGE,minPf:1.05,minSamples:4,minZ:0}];
+  const report=runStages(edgeBooks.slice(0,1),{...base,stages,indications:["move"],
+    brackets:[{range:"Test",tpPct:.006,slPct:.004,holdMin:60}]});
+  assert.ok(report.stages[0]!.lanes>0);
+  assert.equal(report.stages[0]!.everValid,0);
+  for(const stage of report.stages.slice(1)){
+    assert.equal(stage.lanes,0,`${stage.stage} must not create lanes below an invalid parent`);
+    assert.equal(stage.entriesReceived,0,`${stage.stage} must not receive unvalidated entries`);
+  }
+  assert.equal(report.book.trades,0);
 });
 
-test("shadow continuation collects evidence while an invalid ancestor blocks every executable entry", ()=>{
-  const step = 60_000, start = 1_800_000_000_000;
-  const bars = Array.from({length:203}, (_, i): Bar => {
-    const o = 100 * 1.008 ** i;
-    return {t:start+i*step,o,h:o*1.007,l:o*(i>=100&&i<120 ? .995 : .9998),c:o*1.006,v:100,closed:true};
+test("Real and Exec rolling windows are capped at 25 for custom profiles",()=>{
+  const stages=[...DEFAULT_STAGES.map(stage=>({...stage,window:50,minSamples:4,minZ:0,variants:stage.variants?.slice(0,1)})),
+    {...DEFAULT_EXEC_STAGE,window:50,minSamples:4,minZ:0}];
+  const report=runStages(edgeBooks.slice(0,1),{...base,stages,indications:["move"],
+    brackets:[{range:"Test",tpPct:.006,slPct:.004,holdMin:60}]});
+  assert.deepEqual(report.gates.map(gate=>gate.window),[50,50,25,25]);
+  assert.throws(()=>runStages(edgeBooks.slice(0,1),{...base,stages:stages.map((stage,index)=>
+    index===2?{...stage,minSamples:26}:stage)}),/cannot exceed its 25-result evaluation window/);
+});
+
+test("Exec can qualify at 12 closes while entry still waits for the exact Last-25 PF",()=>{
+  const step=60_000,start=1_800_000_000_000;
+  const bars=Array.from({length:143},(_,i):Bar=>{
+    const o=100*1.008**i;
+    return {t:start+i*step,o,h:o*1.007,l:o*.9998,c:o*1.006,v:100,closed:true};
   });
-  const first = DEFAULT_STAGES[1]!.variants![0]!;
-  const stages = [
-    {...DEFAULT_STAGES[0]!,minPf:3,minSamples:4,minZ:0,propagateShadow:true},
-    {...DEFAULT_STAGES[1]!,minSamples:4,minZ:0,variants:[first],propagateShadow:true},
-    {...DEFAULT_STAGES[2]!,minSamples:4,minZ:0,variants:[first],propagateShadow:true},
-    {...DEFAULT_EXEC_STAGE,minZ:0},
+  const stages=[
+    {...DEFAULT_STAGES[0]!,minPf:1.05,minSamples:4,minZ:0},
+    {...DEFAULT_STAGES[1]!,minPf:1.05,minSamples:4,minZ:0,variants:[DEFAULT_STAGES[1]!.variants![0]!]},
+    {...DEFAULT_STAGES[2]!,minPf:1.05,minSamples:4,minZ:0,variants:[DEFAULT_STAGES[2]!.variants![0]!] },
+    {...DEFAULT_EXEC_STAGE,minPf:1.05,minSamples:12,window:25,minZ:0},
   ];
-  const valid = new Map<string,boolean>();
-  const report = runStages([{symbol:"EDGE",bars}], {
-    interval:"1m",hours:3,preHours:1/60,stages,indications:["move"],
+  const closes=new Map<string,{bar:number;pnl:number}[]>(),intents:StageEntryIntent[]=[];
+  const report=runStages([{symbol:"EDGE",bars}],{
+    interval:"1m",hours:2,preHours:1/60,stages,indications:["move"],
     brackets:[{range:"Test",tpPct:.004,slPct:.004,holdMin:1}],
-    trace: row => valid.set(row.lane,row.valid),
-    auditIntent: row => {
-      const path = row.lane.split(" > ");
-      for (let i=1; i<=path.length; i++) assert.equal(valid.get(path.slice(0,i).join(" > ")),true);
+    trace:row=>{
+      const history=closes.get(row.lane)??[];
+      history.push({bar:row.bar,pnl:row.pnl}); closes.set(row.lane,history);
     },
+    auditIntent:row=>intents.push(row),
   });
-  assert.ok(report.execution.shadowEntries>0);
-  assert.ok(report.book.trades>0);
+  assert.ok(report.stages[3]!.qualification.prehistory.samples>0 || report.stages[3]!.qualification.evaluation.samples>0);
+  assert.ok(report.execution.insufficient>0,"lanes that qualify before 25 closes must be stopped by the final sample gate");
+  assert.ok(report.execution.passed>0,"a later exact 25-close window may pass when its PF clears the floor");
+  assert.ok(intents.length>0);
+  for(const intent of intents){
+    const index=(intent.t-start)/step;
+    const before=closes.get(intent.lane)!.filter(row=>row.bar<index).slice(-25);
+    assert.equal(before.length,25);
+    const gp=before.reduce((sum,row)=>sum+Math.max(0,row.pnl),0);
+    const gl=before.reduce((sum,row)=>sum+Math.max(0,-row.pnl),0);
+    const pf=gl>0?gp/gl:gp>0?4:0;
+    assert.ok(pf>=1.05 && pf>1);
+    assert.equal(intent.pf,pf);
+  }
 });
 
 test("Last 0–5 forks independent positive and negative sets through Base, Main, Real and Exec",()=>{
@@ -174,7 +172,7 @@ test("grouped Last replay preserves stage totals and the globally ranked executi
 test("the fast 1m presets preserve equal targets and stops, including two-minute cost-boundary sets",()=>{
   const [config]=stageBaseConfigs("1m",["move"],["micro"],undefined,DEFAULT_PERCENT_GRID,true);
   const fast=config!.brackets.filter(bracket=>bracket.range.startsWith("Sprint")||bracket.range.startsWith("Quick"));
-  assert.equal(fast.length,6);
+  assert.equal(fast.length,4);
   for (const bracket of fast) {
     assert.ok("tpPct" in bracket);
     assert.equal(bracket.tpPct,bracket.slPct);
@@ -182,6 +180,19 @@ test("the fast 1m presets preserve equal targets and stops, including two-minute
   }
   assert.deepEqual(fast.filter(bracket=>"holdMin" in bracket && bracket.holdMin===2).map(bracket=>bracket.range),
     ["Sprint 36bp","Sprint 38bp"]);
+  assert.ok(!config!.brackets.some(bracket=>bracket.range==="Tick"||bracket.range==="Scalp"));
+  const micro=config!.brackets.find(bracket=>bracket.range==="Micro");
+  assert.ok(micro && "tpPct" in micro);
+  assert.equal(micro.tpPct,.0036);
+});
+
+test("the default stage grid keeps only Micro and Low-Range; ATR short and wide grids are opt-in",()=>{
+  const defaults=stageBaseConfigs("1m",["move"]);
+  assert.ok(defaults[0]!.brackets.length>0);
+  assert.ok(defaults[0]!.brackets.every(bracket=>bracket.range==="Micro"||bracket.range==="Low-Range"));
+  const atr=stageBaseConfigs("1m",["move"],["atr"]);
+  assert.ok(atr[0]!.brackets.some(bracket=>bracket.range.startsWith("short ")));
+  assert.ok(atr[0]!.brackets.some(bracket=>bracket.range.startsWith("wide ")));
 });
 
 test("the six managed Block counts each receive every qualified parent set",()=>{
@@ -253,7 +264,7 @@ test("each TP × SL pair has its own stage lineage and final admission", () => {
 
 // ---------- Rule 1: PF persists through every stage when Base has a real edge; many orders.
 test("R1 edge persists: realized PF stays above 1.25 at Base, Main, Real and in the book", () => {
-  const r = runStages(edgeBooks, { ...base, indications: ["move"] });
+  const r = runStages(edgeBooks, { ...base, ranges:["atr","micro"], indications: ["move"] });
   for (const s of r.stages) assert.ok(s.pf > 1.25 && s.activeCloses > 100, `${s.stage} pf ${s.pf} n ${s.activeCloses}`);
   assert.equal(r.execution.window, 25);
   assert.ok(r.execution.insufficient > 0);
@@ -373,9 +384,9 @@ test("L3 performance budget", () => {
   assert.ok(performance.now() - t0 < 15_000);
 });
 
-// ---------- Regression: pinned output (stable v1.3.0) on a fixed dataset. Update only with docs/STAGES.md.
+// ---------- Regression: pinned output (stable v1.4.0) on a fixed dataset. Update only with docs/STAGES.md.
 test("G1 regression snapshot", () => {
-  const r = runStages(edgeBooks, { ...base, indications: ["move"] });
+  const r = runStages(edgeBooks, { ...base, ranges:["atr","micro"], indications: ["move"] });
   const snap = {
     lanes: r.stages.map((s) => s.lanes),
     everValid: r.stages.map((s) => s.everValid),
@@ -387,18 +398,18 @@ test("G1 regression snapshot", () => {
   assert.deepEqual(snap, SNAPSHOT);
 });
 const SNAPSHOT = {
-  lanes: [1068, 1180, 19136],
-  everValid: [236, 598, 2756],
-  closes: [6802, 4623, 15196],
-  pf: [1.557, 1.392, 1.663],
-  book: [27, 1.99, 0.3447],
+  lanes: [1020, 1160, 7368],
+  everValid: [232, 614, 1149],
+  closes: [6754, 4738, 6029],
+  pf: [1.56, 1.376, 1.568],
+  book: [27, 1.969, 0.3375],
 };
 
 
 test("streamed open and close events match the batch execution book", () => {
   const batchIntents: StageEntryIntent[] = [];
   const onlineIntents: StageEntryIntent[] = [];
-  const opts = { ...base, indications: ["move"] as const };
+  const opts = { ...base, ranges:["atr","micro"] as const, indications: ["move"] as const };
   const expected = runStages(edgeBooks, { ...opts, auditIntent: (intent) => batchIntents.push(intent) });
   assert.ok(expected.book.trades > 0);
   assert.equal(batchIntents.length, expected.book.trades);
@@ -423,4 +434,11 @@ test("streamed open and close events match the batch execution book", () => {
   assert.equal(capped.execution.portfolioRejected + capped.book.trades, expected.book.trades);
   assert.ok(capped.execution.portfolioRejected > 0);
   assert.deepEqual(capped.stages, expected.stages);
+});
+
+test("batch book audit reports each final portfolio close once",()=>{
+  const closes:{symbol:string;lane:string;t:number;pnl:number;reason:string}[]=[];
+  const report=runStages(edgeBooks.slice(0,2),{...base,indications:["move"],auditBook:row=>closes.push(row)});
+  assert.equal(closes.length,report.book.trades);
+  assert.ok(Math.abs(closes.reduce((sum,row)=>sum+row.pnl,0)-report.book.net)<1e-10);
 });

@@ -1,9 +1,16 @@
-# Staged lanes: stable reference (v1.3.0)
+# Staged lanes: stable reference (v1.4.0)
 
 **Priority: high.** This document defines the correct behaviour of the staged lane engine
 (`src/lib/desk/stages.ts`). Use it as the reference for later issues, reviews and ports to other CTS projects.
 The reference tests in `src/lib/desk/stages.reference.test.ts` enforce every rule below. A change that breaks one
 of them is a regression unless this document is updated in the same change.
+
+## General evaluation standard
+
+Post-Base results are a primary evaluation and decision criterion. Always report Base separately, then show each
+post-Base stage (Main, Real and Exec) and the executed portfolio with closed-sample counts, PF, net result,
+drawdown and entries or executions. Base qualification alone never demonstrates system success. A downstream
+stage with no active closes or executions must be reported as incomplete evidence, not as a successful result.
 
 ## Rules
 
@@ -15,7 +22,8 @@ of them is a regression unless this document is updated in the same change.
    is invalid.
 4. **Validation.** A lane is valid when its last-N results have positive net, PF at or above the stage minimum,
    lifetime PF at or above the minimum, drawdown within the cap, a non-losing recent run and (when set) a
-   significance level (`minZ`). **Every stage's minimum PF is above 1.**
+   significance level (`minZ`). Optional Auto PF adds a small-sample margin to the configured per-range floor;
+   it is recalculated at each configured batch of closed results. **Every stage's minimum PF is above 1.**
 5. **Only validated lanes continue.** An entry is *active* when the lane is valid at the moment it opens. Only
    active entries go to the next stage.
 6. **New sets per lane.** The first time a lane is valid it creates its own complete new set for the next stage:
@@ -23,9 +31,14 @@ of them is a regression unless this document is updated in the same change.
 7. **Fresh sets.** A new set starts from new, with no prior evaluations. It takes the lane's open positions that
    were opened while the lane was valid (fast-forwarded to the current candle), then every later active entry of
    the lane. It evaluates its own closed results and, when valid, creates its own next set the same way, at any
-   depth. (`seed: "evals"` is an opt-in alternative that starts a set from the lane's last-N evaluations.)
-8. **Stage ranges.** Base and Real evaluate the last 50 results. Main evaluates the short range of the last 10.
-9. **Pauses** apply after a win or a loss, independently for long and short.
+   depth. (`seed: "evals"` is an opt-in alternative that seeds only with entries opened while the parent was valid.)
+   Shadow propagation and closed-result carry across an unvalidated stage are not supported.
+8. **Stage ranges.** Base evaluates the last 50 results, Main the last 10, and Real and Exec the last 25. Real and
+   Exec windows are capped at 25 even when a replay profile supplies a larger value; minimum sample counts cannot
+   exceed their effective window.
+9. **Pauses and max hold.** Real tests max-hold multipliers and the long-win, long-loss, short-win and
+   short-loss pause settings in separate lanes. Each automatic lane has its own minimum closed-result count;
+   no pause direction or result type is inferred from another lane.
 10. **Final execution gate.** A valid final-stage lane requires at least 25 closed results. Its latest 25 must have positive net and PF at or above its floor. Each symbol, candle and direction chooses the passing lane with the highest last-25 PF before the entry candle trades. The full stage-window PF resolves equal last-25 scores.
 11. **No lookahead.** A close depends only on candles up to that close. Entries fill at the next open after the
     signal candle. When the stop and target are both touched in one candle, the stop fills.
@@ -87,7 +100,7 @@ The coordinated replay accepts `--candidate-selection rolling` to compare all pr
 
 Enable **Paper entries through Base → Main → Real → Exec** in the desk to use the incremental staged scorer. It evaluates from closed candles and takes the first fresh quote in the next candle as the paper opening price. Historical catch-up candles seed qualification, while opening intents are reserved for the current candle. The desk applies its position cap and scoped paper permissions. Staged entries use the selected lane's bracket, hold, and sizing. Existing overlay controls apply to the coordinated strategy profile.
 
-The batch replay and incremental scorer share the same stage state machine. Historical candle opens and paper quote opens can have different prices. The paper session starts from available history after reload, and the feed polls quotes rather than streaming exchange fills.
+The batch replay and incremental scorer share the same stage state machine. Historical candle opens and paper quote opens can have different prices. The default prehistory is 30 days, capped by each market's synchronized contiguous candles and the requested evaluation window. Automatic hold and pause lanes use independently configurable sample counts and candidate grids. Historical prehistory initializes the lanes; the feed polls quotes rather than streaming exchange fills.
 
 Set `--max-open` on the staged CLI to apply the paper portfolio selector across markets. After a candle opens, capacity released by a close inside that candle becomes available at the following open.
 
@@ -115,31 +128,26 @@ The tuner evaluates Base, Main, Real and Exec with all eleven Last 0–5 lanes. 
 
 | Profile | Base | Main | Real | Exec |
 |---|---|---|---|---|
-| Baseline | Window 50, min 8 | Window 10, min 8 | Window 50, min 8 | Window 50, min 12 |
-| Responsive | Window 32, min 10 | Window 16, min 8 | Window 32, min 8 | Baseline |
-| Inherited protection | Baseline | Window 20, min 10 | Window 40, min 10, carry Main protection | Baseline |
-| Responsive carry | Responsive | Responsive | Window 32, min 25 | Same unmanaged Real strategy, initialized with already-closed evidence |
-| Responsive shadow | Responsive | Responsive | Responsive, feed existing Exec children through Real pauses or temporary invalidation | Fresh Exec evidence, including shadow entries blocked by Real |
-| Responsive path shadow | Responsive | Responsive, feed existing Real children through Main pauses or temporary invalidation | As in responsive shadow | Fresh evidence, including shadow entries blocked by Main or Real |
-| Responsive path 25 | Responsive | As in responsive path shadow | As in responsive path shadow | Window 25, min 25, confidence threshold 1.65 |
+| Baseline | Window 50, min 8 | Window 10, min 8 | Window 25, min 8 | Window 25, min 12 |
+| Responsive | Window 32, min 10 | Window 16, min 8 | Window 25, min 8 | Window 25, min 12 |
+| Inherited protection | Baseline | Window 20, min 10 | Window 25, min 10, carry Main protection | Window 25, min 12 |
+| Responsive path 25 | Window 32, min 10 | Window 16, min 8 | Window 25, min 8 | Window 25, min 12, confidence threshold 1.65; the separate exact Last-25 gate still requires all 25 closes |
 
-Responsive uses a confidence threshold of 1.65 in its first three stages. All profiles use the original PF floors, the ordinary target cost floor and an independent exact Last-25 execution check. Use `--stage-profile` in the staged replay CLI to reproduce a profile. Its optional shared `--window` must accommodate every stage's minimum samples.
+Every profile is clamped to a maximum Real/Exec window of 25, including custom profiles passed to the replay API. Its minimum sample count is rejected if it exceeds that effective window. Responsive uses a confidence threshold of 1.65 in its first three stages. Profiles use the configured stage and TP-specific PF floors, the ordinary target cost floor and an independent exact Last-25 execution check. The staged replay CLI enables Auto PF with the same 0.05 margin and five-close recalculation default. Use `--stage-profile` to reproduce a profile. Its optional shared `--window` must accommodate every stage's minimum samples.
 
-The carry trial copies the unmanaged Real parent's closed results, lifetime gain and loss totals, and current cooldown on qualification. Open positions and past execution decisions stay out of the copy. The Exec lane evaluates its own gates against that snapshot and records its own new closes. Managed variants retain fresh evidence because their sizing can depend on the stage.
+Carry-closed-evidence and shadow-propagation profiles from earlier experiments are no longer supported. They were removed because they allowed downstream evidence to outlive the required active-valid parent lineage. Archived trial results remain historical only; the current stage engine creates downstream entries only from active-valid parents.
 
-The shadow trials keep feeding existing children when their parent pauses or loses qualification. The path variant continues through Main and Real; the other continues through Real only. A lane still has to qualify before it creates any children. An execution requires the whole Base → Main → Real → Exec path to qualify at its opening time. The report counts seeded lanes, closed samples copied, and shadow entries separately from Last-25 passes and executions.
-
-The tuner compares the baseline, responsive and inherited-protection profiles by default. Choose any of the evidence trials with `--stage-profiles`, for example `--stage-profiles baseline,responsive-path-25`. The stage-entry defaults do not select an evidence trial.
+The tuner compares the baseline, responsive and inherited-protection profiles by default. It now requests 30 days of prehistory and caps that request to archive availability while preserving at least three evaluation folds. Auto PF defaults to a 0.05 small-sample margin, four prior samples and recalculation every five closed results; these values can be overridden. Choose any of the evidence trials with `--stage-profiles`, for example `--stage-profiles baseline,responsive-path-25`.
 
 ```bash
 node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json \
-  --intervals 1m --holds 24 --folds 3 --pre-hours 48 --end 2026-12-10T18:00:00Z \
+  --intervals 1m --holds 24 --folds 3 --end 2026-12-10T18:00:00Z \
   --base-brackets brackets.json --progress
 ```
 
 Each Real lane that qualifies starts a fresh Exec set with the same position configuration and management. Each Exec child has its own Last lane and closes, and entry requires its exact newest 25 results to meet the applicable PF floor. The paper scorer uses the same mode. Set `--last-range 0 --legacy-exec` to reproduce the earlier neutral Real-to-execution path.
 
-The default one-minute bracket set includes equal 20, 30, 36, 38, 42 and 52 bp targets and stops with two- to five-minute holds. The 36 and 38 bp sets use two-minute holds. All one-minute indications include the ten-bar activity-confirmed breakout. Real evaluates independent win and loss cooldowns by direction, including 0/2 minutes long with 1/5 minutes short and the reversed assignment at one-minute cadence. `--range-min-pf` and `--bracket-min-pf` are JSON maps of PF floors. The strongest applicable floor controls every validation step, including the final Last-25 check. `--min-target-cost-multiple` controls the minimum target relative to modeled round-trip exchange cost. The default is three times the two taker legs including per-side slippage.
+The default stage grid uses Micro 36 bp and Low-Range 40 bp, each expanded through the configured TP/SL multiplier grid, plus equal 36, 38, 42 and 52 bp sprint brackets. It starts at the 36 bp modeled cost boundary. Tick, Scalp, Minimal and Short fixed-percent defaults were removed; explicit custom brackets remain available. ATR short/wide brackets remain selectable through `--ranges atr,micro` and are excluded by default. The 10-bar activity-confirmed breakout and imported/research indications remain selectable, but only the eight core indications are enabled by default until the staged replay validates more families. Real tests independent half, base and double hold limits, plus each long/short win/loss pause axis separately. The Settings page exposes the hold multiplier range and step, pause bars range and step, and independent minimum sample counts. `--range-min-pf` and `--bracket-min-pf` are JSON maps of PF floors. The strongest applicable floor controls every validation step, including the final Last-25 check. `--min-target-cost-multiple` controls the minimum target relative to modeled round-trip exchange cost. The default is three times the two taker legs including per-side slippage.
 
 Staged desk paper uses cached public contract taker fees plus 1 bp of modeled adverse slippage per leg. It carries the same modeled cost into stop sizing, protection, marks and position closes. The venue schedule retains maker separately for portfolio replay with the explicit maker-target fill model.
 
