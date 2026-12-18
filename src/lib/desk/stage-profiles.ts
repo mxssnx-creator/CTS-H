@@ -1,0 +1,32 @@
+import { DEFAULT_EXEC_STAGE, DEFAULT_STAGES, withStageManagement, type StageGate } from "./stages.ts";
+import { DEFAULT_MANAGEMENT, type Management } from "./portfolio-sizing.ts";
+
+export const STAGE_PROFILES = ["baseline", "responsive", "inherited-protection"] as const;
+export type StageProfile = typeof STAGE_PROFILES[number];
+
+export function isStageProfile(value: string): value is StageProfile {
+  return (STAGE_PROFILES as readonly string[]).includes(value);
+}
+
+const defaultManagement = DEFAULT_MANAGEMENT.filter(plan => plan.id !== "fixed-size");
+
+/** Trial settings affect stage qualification. Entries still use the exact Last-25 execution check. */
+export function stageProfile(
+  profile: StageProfile,
+  management: readonly Management[] | null = defaultManagement,
+): StageGate[] {
+  const stages = [...DEFAULT_STAGES, DEFAULT_EXEC_STAGE].map(stage => ({ ...stage }));
+  const real = stages[2]!;
+  if (management) real.variants = withStageManagement(real.variants!, management);
+  if (profile === "responsive") {
+    Object.assign(stages[0]!, { window: 32, recent: 8, minSamples: 10, minZ: 1.65 });
+    Object.assign(stages[1]!, { window: 16, recent: 8, minSamples: 8, minZ: 1.65 });
+    Object.assign(real, { window: 32, recent: 10, minSamples: 8, minZ: 1.65 });
+  }
+  if (profile === "inherited-protection") {
+    Object.assign(stages[1]!, { window: 20, minSamples: 10 });
+    Object.assign(real, { window: 40, minSamples: 10 });
+    real.variants = real.variants!.map(variant => ({ ...variant, inheritProtection: true }));
+  }
+  return stages;
+}

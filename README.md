@@ -76,16 +76,16 @@ Use `--independent-indications --strategies none` to show a separate portfolio f
 
 Stable reference with rules and tests: [docs/STAGES.md](docs/STAGES.md).
 
-`src/lib/desk/stages.ts` runs a chain of stages (Base, Main, Real by default; any number is supported).
+`src/lib/desk/stages.ts` runs a configurable chain of stages. The staged paper mode and replay CLI use Base → Main → Real → Exec.
 
 - **Base** owns one lane per indication, bracket and direction. Brackets are the ATR short and wide grids plus the fixed-percent Tick, Scalp, Micro, Low-Range, Minimal and Short ranges with minute holds. Long and short lanes are independent. A lane that has fewer results than its minimum sample count is not evaluated.
 - **Validation** runs after every close on the lane's last N results: minimum samples, positive net, lifetime and last-N PF, drawdown cap (fraction of one notional), a non-losing recent run and, optionally, a significance test (`minZ`) and PF inheritance from the parent.
 - **New sets start fresh.** The first time a lane is valid it creates its own set of lanes for the next stage. The set starts from new: it takes the lane's open positions that were opened while the lane was valid, then every later entry the lane opens while valid, and evaluates only its own closed positions. Each lane in the set validates and spawns the next set the same way. `seed: "evals"` instead starts a set from the lane's last-N evals. Every stage needs a minimum PF above 1.
-- **Main** evaluates the short range of 10 results; Base and Real use 50.
+- **Baseline windows** use 10 results at Main and 50 at Base, Real and Exec. Final entry independently checks the exact latest 25 closed results.
 - **Pauses** keep a lane out of the market for a number of bars after a win or a loss, independently per direction. Real offers pause variants together with loss throttle and hold limits.
 - The report lists lane counts and overlapping active results per stage, the PF each lane showed at entry against the realized PF, and a book that keeps one final-stage lane per entry (highest PF at entry). The book is also split by indication, bracket, direction and the variant chosen at each stage.
 
-Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) on seven days of 1m candles for eight symbols, with 1m, 5m and 15m intervals and 1h, 6h and 24h holdouts, selected PF floor 1.2, `minZ` 2 and a 3x round-trip-cost floor on targets. Those are the defaults. They cut holdout losses in every scenario but did not make the holdouts profitable.
+Walk-forward tuning (`scripts/cts-h-stages-tune.ts`) compares named profiles using the same four stages and Last-25 execution check as the staged replay CLI. It selects on earlier folds and evaluates the baseline and any selected profile on later folds. The baseline uses a Base PF floor of 1.2, `minZ` 2 and a 3× round-trip-cost floor on targets.
 
 Evidence from 40 liquid USDT perpetuals over 30 days of 15m candles (December 2026). Each validation uses only closed positions, and a lane below its sample minimum is invalid (the audit test recomputes this independently):
 
@@ -96,7 +96,7 @@ A test plants a persistent edge in synthetic candles: there the realized PF stay
 
 ```sh
 node scripts/cts-h-stages.ts --input cts-h-candles.json --hours 24 --pre-hours 72 --interval 15m
-node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json --intervals 1m,5m,15m --holds 1,6,24
+node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json --intervals 1m --holds 24 --folds 3 --progress
 ```
 
 The pre window warms every stage and only closes in the holdout are reported. Open legs settle at the last close.

@@ -3,15 +3,16 @@ import { parseArgs } from "node:util";
 import { DEFAULT_PREHISTORY_HOURS, INDICATIONS, MAX_LIVE_LEGS, type Indication } from "../src/lib/desk/constants.ts";
 import { CANDLE_INTERVALS, HOUR_MS, isCandleInterval } from "../src/lib/desk/intervals.ts";
 import { REPLAY_WARMUP_BARS } from "../src/lib/desk/process.ts";
-import { DEFAULT_EXEC_STAGE, DEFAULT_LAST_WINDOWS, DEFAULT_PERCENT_GRID, DEFAULT_STAGES, runStages,
-  withStageManagement, type BaseBracket, type StageGate } from "../src/lib/desk/stages.ts";
-import { DEFAULT_MANAGEMENT, type Management } from "../src/lib/desk/portfolio-sizing.ts";
+import { DEFAULT_LAST_WINDOWS, DEFAULT_PERCENT_GRID, runStages, type BaseBracket } from "../src/lib/desk/stages.ts";
+import type { Management } from "../src/lib/desk/portfolio-sizing.ts";
+import { isStageProfile, STAGE_PROFILES, stageProfile } from "../src/lib/desk/stage-profiles.ts";
 import { DEFAULT_STAGED_RANGE_PF, type RangePfFloors } from "../src/lib/desk/range-qualification.ts";
 import { replayCosts, type Capture } from "./cts-h-replay.ts";
 
 const { values } = parseArgs({
   options: {
     input: { type: "string" },
+    "stage-profile": { type: "string", default: "baseline" },
     end: { type: "string" },
     hours: { type: "string", default: "24" },
     "pre-hours": { type: "string", default: String(DEFAULT_PREHISTORY_HOURS) },
@@ -40,7 +41,7 @@ const { values } = parseArgs({
     progress: { type:"boolean" },
   },
 });
-if (!values.input) throw new Error("Usage: node scripts/cts-h-stages.ts --input candles.json [--end ISO] [--hours 24] [--pre-hours 480] [--interval 1m] [--last-range 0,1,2,3,4,5] [--base-brackets brackets.json]");
+if (!values.input) throw new Error("Usage: node scripts/cts-h-stages.ts --input candles.json [--stage-profile baseline] [--end ISO] [--hours 24] [--pre-hours 480] [--interval 1m] [--last-range 0,1,2,3,4,5] [--base-brackets brackets.json]");
 const interval = values.interval!;
 if (!isCandleInterval(interval)) throw new Error("Choose a supported candle interval.");
 const end=values.end===undefined ? undefined : Date.parse(values.end);
@@ -64,20 +65,21 @@ if (brackets !== undefined && (!Array.isArray(brackets) || !brackets.length))
 const indications = values.indications ? [...new Set(values.indications.split(",") as Indication[])] : undefined;
 if (indications?.some(indication => !INDICATIONS.includes(indication))) throw new Error("Unknown staged indication.");
 if (values["native-management"] && values["real-management"]) throw new Error("Choose native or custom Real management.");
-const management = values["real-management"] ? JSON.parse(readFileSync(values["real-management"],"utf8")) as Management[]
-  : values["native-management"] ? undefined : DEFAULT_MANAGEMENT.filter(plan=>plan.id!=="fixed-size");
-if (management!==undefined && !Array.isArray(management)) throw new Error("Real management must be a JSON array.");
-const stages: StageGate[] = DEFAULT_STAGES.map((s, index) => {
-  const final=index===DEFAULT_STAGES.length-1;
-  let variants=s.variants;
-  if (final && management) variants=withStageManagement(variants!,management);
-  if (final && values["inherit-protection"]) variants=variants?.map(variant=>({...variant,inheritProtection:true}));
-  return {...s, minPf:num(values["min-pf"]) ?? s.minPf, maxDrawdown:num(values["max-dd"]) ?? s.maxDrawdown,
-    window:num(values.window) ?? s.window, variants};
-});
-if (!values["legacy-exec"]) stages.push({...DEFAULT_EXEC_STAGE,
-  minPf:num(values["min-pf"]) ?? DEFAULT_EXEC_STAGE.minPf,maxDrawdown:num(values["max-dd"]) ?? DEFAULT_EXEC_STAGE.maxDrawdown,
-  window:num(values.window) ?? DEFAULT_EXEC_STAGE.window});
+const profile=values["stage-profile"]!;
+if (!isStageProfile(profile)) throw new Error(`Choose a stage profile from ${STAGE_PROFILES.join(", ")}.`);
+const management = values["real-management"] ? JSON.parse(readFileSync(values["real-management"], "utf8")) as Management[]
+  : values["native-management"] ? null : undefined;
+if (values["real-management"] && !Array.isArray(management)) throw new Error("Real management must be a JSON array.");
+const stages=stageProfile(profile,management).filter(stage=>stage.name!=="Exec" || !values["legacy-exec"]).map(stage=>({
+  ...stage, minPf:num(values["min-pf"]) ?? stage.minPf, maxDrawdown:num(values["max-dd"]) ?? stage.maxDrawdown,
+  window:num(values.window) ?? stage.window,
+  variants:stage.name==="Real" && values["inherit-protection"]
+    ? stage.variants?.map(variant=>({...variant,inheritProtection:true}))
+    : stage.variants,
+}));
+if (values.window!==undefined && (!Number.isSafeInteger(Number(values.window)) ||
+    stages.some(stage => Number(values.window)<stage.minSamples)))
+  throw new Error("The shared window must be a whole number at least as large as every stage's minimum sample count.");
 const lastRange=values["last-range"]!.split(",").map(item=>item.trim());
 if (lastRange.some(item=>!(/^[0-5]$/).test(item))) throw new Error("Choose Last windows from 0,1,2,3,4,5.");
 const lastWindows=DEFAULT_LAST_WINDOWS.filter(window=>lastRange.includes(String(window.samples)));
@@ -101,7 +103,7 @@ console.log(JSON.stringify(captures.map(capture=>{
     return {...book,bars};
   });
   return {
-  connection: capture.connection,
+  connection: capture.connection, profile,
   ...(end===undefined ? {} : {evaluationEnd:end}),
   feeSchedule,feesEstimated,slipBps,minTpCost,rangePfFloors,bracketPfFloors,lastWindows,
   ...runStages(books, {

@@ -7,6 +7,7 @@ import test from "node:test";
 import type { Bar } from "./process.ts";
 import { createStagedSession, DEFAULT_EXEC_STAGE, DEFAULT_LAST_WINDOWS, DEFAULT_PERCENT_GRID, DEFAULT_STAGES,
   runStages, stageBaseConfigs, withStageManagement, type StageEntryIntent, type StageOpts } from "./stages.ts";
+import { stageProfile, STAGE_PROFILES } from "./stage-profiles.ts";
 
 function walk(n: number, seed: number, edge = 0, step = 900_000): Bar[] {
   let x = seed >>> 0;
@@ -29,6 +30,22 @@ const edgeBooks = Array.from({ length: 6 }, (_, k) => ({ symbol: `E${k}-USDT`, b
 const flatBooks = Array.from({ length: 6 }, (_, k) => ({ symbol: `N${k}-USDT`, bars: walk(N, k + 11, 0) }));
 const base: StageOpts = { interval: "15m", hours: 240, preHours: 72 };
 type Row = { lane: string; stage: number; key: string; active: boolean; pnl: number; bar: number; valid: boolean };
+
+test("replay profiles change upstream evidence and retain the same independent Last-25 execution check", ()=>{
+  const baseline = stageProfile("baseline", null);
+  assert.deepEqual(baseline, [...DEFAULT_STAGES, DEFAULT_EXEC_STAGE]);
+  const responsive = stageProfile("responsive", null), inherited = stageProfile("inherited-protection", null);
+  assert.deepEqual(responsive.slice(0, 3).map(stage => stage.window), [32,16,32]);
+  assert.ok(inherited[2]!.variants?.every(variant => variant.inheritProtection));
+  for (const profile of STAGE_PROFILES) {
+    const stages = stageProfile(profile);
+    assert.deepEqual(stages.at(-1), DEFAULT_EXEC_STAGE);
+    const report = runStages(edgeBooks.slice(0, 1), { ...base, stages, indications: ["move"],
+      brackets: [{range:"Test",tpPct:.006,slPct:.004,holdMin:60}], lastWindows: DEFAULT_LAST_WINDOWS });
+    assert.equal(report.execution.window, 25);
+    assert.deepEqual(report.stages.map(stage=>stage.stage), ["Base","Main","Real","Exec"]);
+  }
+});
 
 test("Last 0–5 forks independent positive and negative sets through Base, Main, Real and Exec",()=>{
   const stages=[...DEFAULT_STAGES.map(stage=>({...stage,minZ:0,minSamples:4,minPf:1.05,variants:stage.variants?.slice(0,1)})),

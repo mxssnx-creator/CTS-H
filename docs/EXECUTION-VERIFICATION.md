@@ -7,7 +7,7 @@
 - [x] **Fee accounting.** The replay separates contract maker and taker rates, marks fallback rates, deducts fees per fill, and tests the passive-target assumptions separately.
 - [x] **Archive coverage.** The longer capture has 100 aligned markets and 11,580 closed minute bars per market. It includes SOL, XRP and BCH. The full configuration and fast-bracket diagnostics record separate evaluation and prehistory durations.
 - [x] **Memory and ranking.** Grouped batch replay releases independent indication trees as it advances. A paired regression verifies the same stage totals, qualified candidates and globally ranked execution book as an ungrouped replay.
-- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 381 tests with four skipped. It includes a positive synthetic Exec fixture, a precise cost-boundary case and preservation of configured costs through paper closes.
+- [x] **Code verification.** Typecheck and the Vite bundle build passed. The regression suite passed 382 tests with four skipped. It includes a positive synthetic Exec fixture, preservation of configured costs through paper closes and an exact Last-25 check across all tuning profiles.
 - [x] **100 markets with 20 days of prehistory.** The public-market archive contains 36,704 contiguous one-minute bars per market. Five-day staged and portfolio runs used 480 hours of prehistory. The staged window started and ended 22 minutes later to include its additional indicator warmup.
 - [ ] **Forward profitability.** The frozen taker profile failed the independent holdout. The test recorded five closes and eleven orders, with net −0.0657 USDT, PF 0.4752 and peak drawdown 0.1564 USDT. The 25-close and PF 1.15 thresholds both failed.
 - [ ] **Live parity.** Compare venue fills, fee roles, slippage and protection to the paper trace on a separately authorized connection.
@@ -41,3 +41,20 @@ The matched public-market replay removed 29,594,499 rounding-related rejections 
 The two-minute sprint comparison evaluated all 18 one-minute indications on 100 markets in each of two five-day windows. It compared equal 36/36 and 38/38 bp brackets with 36/30 and 38/42 bp target/stop pairs. All four cleared the 3× modeled cost floor. The earlier and later windows produced 382 and 180 Base lanes that ever qualified, all during prehistory. Neither window qualified a Main lane or executed a position.
 
 The matched 24-hour Scalp and Signals replay found 23,280 cost rejections under taker targets and 15,358 under modeled maker targets. Neither model qualified an execution. All 100 source contracts supply public rates of 5 bp taker and 2 bp maker per leg. Staged paper applies the taker rate and 1 bp per leg of modeled slippage to qualification and paper position accounting. Account-specific rates and actual passive queue fills require separate evidence.
+
+## Last-N and stage coordination trials
+
+The four-stage tuner compared baseline, responsive and inherited-protection profiles on the public and demo 100-market archives. Each study used two 24-hour calibration folds and a later 24-hour fold, with 48 hours of prehistory per fold. Trials used all eleven Last 0–5 lanes, six brackets from 36/36 to 120/90 bp and a 3× cost floor. Every profile retained the separate exact Last-25 execution check.
+
+| Study | Profile | Base qualified | Main qualified | Real qualified | Exec qualified | Executed |
+|---|---|---:|---:|---:|---:|---:|
+| Public calibration | Baseline | 2,959 | 418 | 0 | 0 | 0 |
+| Public calibration | Responsive | 4,895 | 3,041 | 0 | 0 | 0 |
+| Public calibration | Inherited protection | 2,959 | 285 | 0 | 0 | 0 |
+| Demo calibration | Baseline | 2,483 | 1,049 | 0 | 0 | 0 |
+| Demo calibration | Responsive | 4,229 | 4,754 | 24,952 | 0 | 0 |
+| Demo calibration | Inherited protection | 2,483 | 812 | 0 | 0 | 0 |
+
+Neither study selected a calibration profile. The later baseline controls produced 10,000 public and 49,688 demo Real qualifiers, with zero Exec qualifiers or executions. The qualification counts aggregate lanes that qualified at any time, including warmup.
+
+The public later baseline created 110,000 Exec lanes. All 217,800 closed Exec checks were during warmup and failed the 12-close stage minimum. The responsive profile on the second demo calibration fold created 203,192 Exec lanes. All 241,692 warmup and 8,118 evaluation checks failed that same minimum. Neither diagnostic reached the separate Last-25 pre-entry decision.

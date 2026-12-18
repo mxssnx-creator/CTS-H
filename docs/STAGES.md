@@ -109,6 +109,24 @@ The target cost multiple compares fractions of entry price. A target exactly at 
 
 The staged report counts the first failed check for each closed lane evaluation, separately for prehistory and evaluation. The order is minimum samples, positive window net, window PF, lifetime PF, drawdown, recent net, confidence and the Last sign. `qualified` counts closes that passed every stage check. These counts include shadow positions and repeated checks of the same lane. The separate `execution` counts describe the final Last-25 check at the next eligible entry.
 
+### Walk-forward stage profiles
+
+The tuner evaluates Base, Main, Real and Exec with all eleven Last 0–5 lanes. It selects a profile using the earlier folds and evaluates the frozen selection on later folds. Profiles need positive net in a majority of folds, positive pooled net, the minimum number of closed executions, sufficient pooled PF and drawdown within the cap. The default score gates are 25 closes, PF 1.15 and a peak drawdown of at most 1 settlement unit per fold. If no profile qualifies in training, the later folds report the baseline control.
+
+| Profile | Base | Main | Real | Exec |
+|---|---|---|---|---|
+| Baseline | Window 50, min 8 | Window 10, min 8 | Window 50, min 8 | Window 50, min 12 |
+| Responsive | Window 32, min 10 | Window 16, min 8 | Window 32, min 8 | Baseline |
+| Inherited protection | Baseline | Window 20, min 10 | Window 40, min 10, carry Main protection | Baseline |
+
+Responsive uses a confidence threshold of 1.65 in its first three stages. All profiles use the original PF floors, the ordinary target cost floor and an independent exact Last-25 execution check. Use `--stage-profile` in the staged replay CLI to reproduce a profile. Its optional shared `--window` must accommodate every stage's minimum samples.
+
+```bash
+node scripts/cts-h-stages-tune.ts --input m1.json --out tune.json \
+  --intervals 1m --holds 24 --folds 3 --pre-hours 48 --end 2026-12-10T18:00:00Z \
+  --base-brackets brackets.json --progress
+```
+
 Each Real lane that qualifies starts a fresh Exec set with the same position configuration and management. Each Exec child has its own Last lane and closes, and entry requires its exact newest 25 results to meet the applicable PF floor. The paper scorer uses the same mode. Set `--last-range 0 --legacy-exec` to reproduce the earlier neutral Real-to-execution path.
 
 The default one-minute bracket set includes equal 20, 30, 36, 38, 42 and 52 bp targets and stops with two- to five-minute holds. The 36 and 38 bp sets use two-minute holds. All one-minute indications include the ten-bar activity-confirmed breakout. Real evaluates independent win and loss cooldowns by direction, including 0/2 minutes long with 1/5 minutes short and the reversed assignment at one-minute cadence. `--range-min-pf` and `--bracket-min-pf` are JSON maps of PF floors. The strongest applicable floor controls every validation step, including the final Last-25 check. `--min-target-cost-multiple` controls the minimum target relative to modeled round-trip exchange cost. The default is three times the two taker legs including per-side slippage.
