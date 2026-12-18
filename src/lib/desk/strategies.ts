@@ -178,7 +178,6 @@ export function normalizeStrategies(input?: Partial<StrategySettings>): Strategy
   }
   if (typeof input.interval === "string" && isCandleInterval(input.interval))
     config.interval = input.interval;
-  if (!Array.isArray(input.enabledIndications) && config.interval==="1m") config.enabledIndications=INDICATIONS;
   for (const key of Object.keys(STRATEGY_LIMITS) as StrategyNumber[]) {
     const value = input[key];
     if (typeof value !== "number" || !Number.isFinite(value)) continue;
