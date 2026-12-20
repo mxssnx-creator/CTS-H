@@ -465,10 +465,12 @@ function gate(lane: Lane, g: GateRules, unit: number, bracketFloor: number): Gat
   lane.pf = pf;
   lane.net = net;
   lane.dd = dd / unit;
-  const sampleFloor=stagedPfFloor(bracketFloor,len,{penalty:g.autoPfPenalty,priorSamples:g.autoPfSamples,recalcEvery:g.autoPfRecalcSamples});
+  const policy = {penalty:g.autoPfPenalty,priorSamples:g.autoPfSamples,recalcEvery:g.autoPfRecalcSamples};
+  const sampleFloor = g.autoPfPenalty ? stagedPfFloor(bracketFloor,len,policy) : bracketFloor;
   const floor = Math.max(sampleFloor, g.inherit > 0 && lane.parent ? Math.min(PF_CAP, lane.parent.pf) * g.inherit : 0);
   const lifePf = lane.lifeGl < 1e-12 ? (lane.lifeGp > 1e-12 ? 4 : 0) : lane.lifeGp / lane.lifeGl;
-  const lifeFloor=stagedPfFloor(bracketFloor,lane.closes,{penalty:g.autoPfPenalty,priorSamples:g.autoPfSamples,recalcEvery:g.autoPfRecalcSamples});
+  const lifeFloor = !g.autoPfPenalty || lane.closes === len
+    ? sampleFloor : stagedPfFloor(bracketFloor,lane.closes,policy);
   const recentOk = rgp - rgl > 0 && (rgl < 1e-12 || rgp / rgl >= 1);
   if (!(net > 0)) return "net";
   if (!(pf >= floor)) return "windowPf";
